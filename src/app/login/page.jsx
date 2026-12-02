@@ -3,8 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Eye, EyeOff, LibraryBig, MailCheck } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Form";
+import { Button, Field, Input } from "@/components/ui";
 import { DEMO_CREDENTIALS, useAuth } from "@/context/AuthContext";
 
 function GoogleMark() {
