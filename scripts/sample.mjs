@@ -1,10 +1,11 @@
-// Add (or with --remove, delete) generated sample sessions and reservations,
-// so the analytics charts have something to show. Days with real data are skipped.
+// Add (or with --remove, delete) generated sample sessions and reservations for the last 21 days,
+// so the analytics charts have something to show. Records are marked sample: true.
+// Uses the saved opening hours and uploaded students; skips today and any day with real data.
 import { randomUUID } from "node:crypto";
-import { BatchWriteCommand } from "@aws-sdk/lib-dynamodb";
-import { byTime, dynamo, PK, TABLES } from "../src/lib/aws.js";
+import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { byTime, dynamo, PK, readAll, TABLES } from "../src/lib/aws.js";
 import { reservationHistory, sessionHistory } from "../src/lib/demo.js";
-import { DEFAULT_HOURS as operatingHours } from "../src/config.js";
+import { DEFAULT_HOURS } from "../src/config.js";
 import { addDays, dateKeyOf } from "../src/lib/utils.js";
 
 const DAYS = 21;
@@ -37,18 +38,29 @@ if (Object.values(all).some((list) => list.some((r) => r.sample))) {
   process.exit(1);
 }
 
+const [settings, people] = await Promise.all([
+  dynamo().send(new GetCommand({ TableName: TABLES.settings, Key: { id: "settings" } })),
+  readAll({ TableName: TABLES.students }, "scan"),
+]);
+const saved = settings.Item?.operatingHours;
+const hours = Array.isArray(saved) && saved.length === 7 ? saved : DEFAULT_HOURS;
+
 const now = Date.now();
-const options = { nowMs: now, days: DAYS, hours: operatingHours, includeToday: true };
+const options = { nowMs: now, days: DAYS, hours, includeToday: false };
 const generated = {
   sessions: sessionHistory({ ...options, seed: now % 100000 }),
-  reservations: reservationHistory({ ...options, seed: (now + 7) % 100000 }),
+  reservations: reservationHistory({ ...options, seed: (now + 7) % 100000, ...(people.length && { people }) }),
 };
 
+// A day with any real session or reservation keeps only its real data.
+const realDays = new Set(Object.entries(TIME_FIELD).flatMap(([c, field]) => all[c].map((r) => dayOf(r[field]))));
+const from = addDays(dateKeyOf(now), -(DAYS - 1));
+const to = addDays(dateKeyOf(now), -1);
 for (const [c, field] of Object.entries(TIME_FIELD)) {
-  const realDays = new Set(all[c].map((r) => dayOf(r[field])));
   const items = generated[c].filter((item) => !realDays.has(dayOf(item[field])));
   await writeInBatches(TABLES[c], items.map((item) => ({ PutRequest: { Item: { ...item, id: randomUUID(), pk: PK, sample: true } } })));
-  const skipped = realDays.size ? ` (skipped ${realDays.size} day(s) with real data)` : "";
-  console.log(`Added ${items.length} sample ${c} from ${addDays(dateKeyOf(now), -(DAYS - 1))} to ${dateKeyOf(now)}${skipped}.`);
+  console.log(`Added ${items.length} sample ${c} from ${from} to ${to}.`);
 }
+const skipped = [...realDays].filter((d) => d >= from && d <= to).length;
+console.log(`Opening hours: ${saved ? "saved" : "defaults"}. Students: ${people.length ? "uploaded list" : "demo names"}. Skipped ${skipped} day(s) with real data, and today.`);
 console.log(`Remove them any time with: npm run sample:remove`);

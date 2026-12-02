@@ -3,10 +3,11 @@
 import { useMemo, useState } from "react";
 import { Card, FilterSelect, PageHeader, SearchInput, StatCard } from "@/components/ui";
 import { SeatDetails, SeatFloors } from "@/components/seats";
+import { ClosedNotice } from "@/components/hours";
 import { useLibrary } from "@/context/LibraryContext";
 import { usePersistentState } from "@/lib/hooks";
 
-const STATUSES = ["available", "occupied", "reserved", "unavailable"];
+const STATUSES = ["available", "occupied", "reserved", "unavailable", "closed"];
 
 export default function MonitoringPage() {
   const { seatViews, seatCounts, floors } = useLibrary();
@@ -29,6 +30,7 @@ export default function MonitoringPage() {
   return (
     <>
       <PageHeader title="Live Monitoring" description="Seat status in real time." />
+      <ClosedNotice className="mb-4" />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <div className="col-span-2 lg:col-span-1"><StatCard label="Total seats" value={seatCounts.total} suffix="seats" /></div>

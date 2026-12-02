@@ -31,12 +31,11 @@ export const LIBRARY_NAME = "Central Library";
 export const FLOORS = [{ id: "FLR-1", name: "Ground Floor" }];
 
 // `sensor` is the key the ESP32 writes in Realtime Database (sensors/ir1 ...).
-// A seat without a sensor, or under maintenance, is shown as unavailable.
+// A seat whose sensor isn't reporting is shown as unavailable.
 export const SEATS = [
   { id: "SEAT-001", number: "A", floorId: "FLR-1", sensor: "ir1" },
   { id: "SEAT-002", number: "B", floorId: "FLR-1", sensor: "ir2" },
   { id: "SEAT-003", number: "C", floorId: "FLR-1", sensor: "ir3" },
-  { id: "SEAT-004", number: "D", floorId: "FLR-1", sensor: null, maintenance: true },
 ];
 
 // Used until an admin saves opening hours in Settings. day: 0 = Sunday.

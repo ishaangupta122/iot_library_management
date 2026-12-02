@@ -42,7 +42,7 @@ export function AdminHeader({ onOpenMenu }) {
       )}
       <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-3">
         {feedStatus === "ready" && <LibraryHours variant="admin" />}
-        <div className="min-w-0 flex-1 sm:max-w-[22rem] xl:max-w-[30rem]"><GlobalSearch /></div>
+        <div className="min-w-0 flex-1 sm:max-w-88 xl:max-w-120"><GlobalSearch /></div>
         <NotificationsMenu />
       </div>
     </header>

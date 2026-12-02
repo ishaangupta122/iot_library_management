@@ -155,19 +155,20 @@ export function LibraryProvider({ children }) {
 
   const derived = useMemo(() => {
     const floorById = new Map(FLOORS.map((f) => [f.id, f]));
-    const seatViews = SEATS.map((seat) => ({
+    const hours = libraryStatus(data.operatingHours, nowMs);
+    const liveViews = SEATS.map((seat) => ({
       ...seat,
       floor: floorById.get(seat.floorId),
       ...seatStatus(seat, seat.sensor ? data.sensors[seat.sensor] ?? null : null, data.reservations, now),
     }));
+    // After hours every seat shows as closed, for staff too (admins still see the sensor state in the seat details).
+    const closed = (s) => ({ ...s, status: SEAT_STATUS.CLOSED, reason: "Library closed", reservation: null });
+    const seatViews = hours.open ? liveViews : liveViews.map(closed);
     const seatById = new Map(seatViews.map((s) => [s.id, s]));
     const toReservationView = (r) => ({ ...r, status: reservationStatus(r, now), seat: seatById.get(r.seatId) ?? null });
     const reservationViews = data.reservations.map(toReservationView).sort(newestFirst);
-    const hours = libraryStatus(data.operatingHours, nowMs);
-    // Students and the kiosk don't see seats out of service, and see every seat as closed after hours.
-    const publicSeatViews = seatViews
-      .filter((s) => s.status !== SEAT_STATUS.UNAVAILABLE)
-      .map((s) => (hours.open ? s : { ...s, status: SEAT_STATUS.CLOSED, reason: "Library closed", reservation: null }));
+    // Students and the kiosk don't see seats whose sensor isn't reporting.
+    const publicSeatViews = seatViews.filter((_, i) => liveViews[i].status !== SEAT_STATUS.UNAVAILABLE);
     return {
       seatViews,
       seatById,
@@ -176,7 +177,7 @@ export function LibraryProvider({ children }) {
       seatCounts: countByStatus(seatViews),
       publicSeatViews,
       publicSeatCounts: countByStatus(publicSeatViews),
-      monitoredSeats: seatViews.filter((s) => s.sensor && !s.maintenance),
+      monitoredSeats: seatViews.filter((s) => s.sensor),
       libraryOpen: hours.open,
       libraryHoursText: hours.text,
     };

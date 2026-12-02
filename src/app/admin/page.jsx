@@ -5,13 +5,16 @@ import Link from "next/link";
 import { CalendarClock } from "lucide-react";
 import { Button, Card, CardBody, CardHeader, EmptyState, PageHeader, StatCard, STATUS_META, StatusBadge } from "@/components/ui";
 import { CHART_COLORS, ChartCard, TrendChart } from "@/components/charts";
+import { ClosedNotice } from "@/components/hours";
 import { useAuth } from "@/context/AuthContext";
 import { useLibrary } from "@/context/LibraryContext";
 import { historyRange, hourlyProfile } from "@/lib/analytics";
 import { addDays, cn, dateKeyOf, formatTime, hourOfDay, relativeTime, shortId } from "@/lib/utils";
 
-const BAR = { occupied: "bg-brand-600", reserved: "bg-warn-500", available: "bg-ok-500", unavailable: "bg-line-strong" };
-const ORDER = ["occupied", "reserved", "available", "unavailable"];
+const BAR = { occupied: "bg-brand-600", reserved: "bg-warn-500", available: "bg-ok-500", unavailable: "bg-line-strong", closed: "bg-ink-soft/45" };
+const ORDER = ["occupied", "reserved", "available", "unavailable", "closed"];
+// Shown in the legend only when some seat is in that state.
+const OPTIONAL = ["unavailable", "closed"];
 
 /** Today's hourly occupancy next to a typical day (the earlier days we have data for, up to 30). */
 function useTodayTrend() {
@@ -47,6 +50,7 @@ export default function OverviewPage() {
   return (
     <>
       <PageHeader title={`Welcome back, ${(user?.name ?? "").split(" ")[0]}`} description={libraryName} />
+      <ClosedNotice className="mb-4" />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Available" value={seatCounts.available} total={seatCounts.total} tone="ok" />
@@ -62,7 +66,7 @@ export default function OverviewPage() {
             {ORDER.map((s) => seatCounts[s] > 0 && <div key={s} className={BAR[s]} style={{ width: `${(seatCounts[s] / seatCounts.total) * 100}%` }} />)}
           </div>
           <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px]">
-            {ORDER.map((s) => (
+            {ORDER.filter((s) => !OPTIONAL.includes(s) || seatCounts[s] > 0).map((s) => (
               <li key={s} className="flex items-center gap-2 text-ink-soft">
                 <span className={cn("h-2.5 w-2.5 rounded-full", BAR[s])} aria-hidden="true" />
                 {STATUS_META[s].label} <strong className="text-ink">{seatCounts[s]}</strong>

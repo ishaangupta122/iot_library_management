@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, LibraryBig, WifiOff } from "lucide-react";
 import { Bar, Button, Card, CardHeader, MessageCard, Pill, StatCard } from "@/components/ui";
 import { BarsChart, CHART_COLORS, ChartCard } from "@/components/charts";
-import { LibraryHours } from "@/components/hours";
+import { ClosedNotice, LibraryHours } from "@/components/hours";
 import { SeatDetails, SeatFloors } from "@/components/seats";
 import { useLibrary } from "@/context/LibraryContext";
 import { CONFIG } from "@/config";
@@ -15,7 +15,7 @@ import { dateKeyOf, daysBetween } from "@/lib/utils";
 const TREND_DAYS = CONFIG.history.studentTrendDays;
 
 export default function StudentPage() {
-  const { libraryName, publicSeatViews, publicSeatCounts: c, feedStatus, retryFeed, libraryOpen, libraryHoursText, setClockRunning } = useLibrary();
+  const { libraryName, publicSeatViews, publicSeatCounts: c, feedStatus, retryFeed, setClockRunning } = useLibrary();
   const [selectedId, setSelectedId] = useState(null);
   const ready = feedStatus === "ready";
 
@@ -54,11 +54,7 @@ export default function StudentPage() {
           {feedStatus === "error" && <MessageCard icon={AlertTriangle} title="Something went wrong" text="We couldn't load seat availability. Please try again." action={<Button variant="primary" onClick={retryFeed}>Try again</Button>} />}
           {ready && (
             <>
-              {!libraryOpen && (
-                <p role="status" className="mb-4 rounded-xl border border-warn-100 bg-warn-50 px-4 py-3 text-sm font-medium text-warn-700">
-                  {libraryHoursText}. Seats can be used and reserved when the library opens.
-                </p>
-              )}
+              <ClosedNotice className="mb-4" />
               <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                 <StatCard label="Total seats" value={c.total} suffix="seats" />
                 <StatCard label="Available" value={c.available} total={c.total} tone="ok" />

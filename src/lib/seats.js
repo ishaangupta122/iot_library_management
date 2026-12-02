@@ -42,7 +42,6 @@ export function seatStatus(seat, value, reservations, now) {
   const reservation = reservations.find((r) => r.seatId === seat.id && reservationStatus(r, now) === "active") ?? null;
   const result = (status, reason) => ({ status, reason, sensorState, reservation });
 
-  if (seat.maintenance) return result(SEAT_STATUS.UNAVAILABLE, "Under maintenance");
   if (sensorState.state !== "ok") return result(SEAT_STATUS.UNAVAILABLE, sensorState.label);
   if (value === SENSOR_VALUE.OCCUPIED) return result(SEAT_STATUS.OCCUPIED, "Someone is seated");
   if (value === SENSOR_VALUE.BREAK) return result(SEAT_STATUS.RESERVED, "On a break, seat held");
@@ -50,11 +49,11 @@ export function seatStatus(seat, value, reservations, now) {
   return result(SEAT_STATUS.AVAILABLE, "Empty and free to use");
 }
 
-/** Counts per status (seats under maintenance count as unavailable). occupancyRate is over reporting seats, null if none report. */
+/** Counts per status. occupancyRate is over seats whose sensor reports while the library is open; null if there are none (e.g. closed). */
 export function countByStatus(seatViews) {
   const counts = { available: 0, reserved: 0, occupied: 0, unavailable: 0, closed: 0 };
   for (const seat of seatViews) counts[seat.status] += 1;
-  const reporting = seatViews.filter((s) => !s.maintenance && s.sensorState.state === "ok").length;
+  const reporting = seatViews.filter((s) => s.status !== SEAT_STATUS.CLOSED && s.sensorState.state === "ok").length;
   return {
     ...counts,
     total: seatViews.length,

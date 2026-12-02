@@ -80,3 +80,14 @@ export function LibraryHours({ variant }) {
     </div>
   );
 }
+
+/** "Closed · opens …" notice shown above the seats while the library is closed. */
+export function ClosedNotice({ className }) {
+  const { libraryOpen, libraryHoursText, feedStatus } = useLibrary();
+  if (libraryOpen || feedStatus !== "ready") return null;
+  return (
+    <p role="status" className={cn("rounded-xl border border-warn-100 bg-warn-50 px-4 py-3 text-sm font-medium text-warn-700", className)}>
+      {libraryHoursText}. Seats can be used and reserved when the library opens.
+    </p>
+  );
+}
