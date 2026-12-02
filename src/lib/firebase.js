@@ -1,6 +1,5 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { getDatabase } from "firebase/database";
 
 const config = {
@@ -24,7 +23,8 @@ export function getFirebaseAuth() {
   return getAuth(firebaseApp());
 }
 
-export const useLiveData = isFirebaseConfigured && process.env.NEXT_PUBLIC_DATA_SOURCE === "firestore";
+// Any value ("aws") turns on live data; empty means demo mode.
+export const useLiveData = isFirebaseConfigured && Boolean(process.env.NEXT_PUBLIC_DATA_SOURCE);
 
 const databaseURL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
 export function getRtdb() {
@@ -32,15 +32,3 @@ export function getRtdb() {
   return getDatabase(firebaseApp(), databaseURL);
 }
 
-let db = null;
-export function getDb() {
-  if (!isFirebaseConfigured) return null;
-  if (db) return db;
-  const app = firebaseApp();
-  try {
-    db = typeof window === "undefined" ? getFirestore(app) : initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-  } catch {
-    db = getFirestore(app);
-  }
-  return db;
-}
