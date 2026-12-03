@@ -36,7 +36,6 @@ function ChartTooltip({ active, payload, label, unit = "" }) {
   );
 }
 
-/** Card around a chart. With `empty` set, shows a "no data" message instead of an all-zero chart. */
 export function ChartCard({ title, description, action, empty, emptyText = "Charts appear once seats have been used during opening hours.", height = 240, children, className }) {
   return (
     <Card className={className}>
@@ -65,7 +64,6 @@ function useWidth() {
   return [ref, width];
 }
 
-/** Bar chart; `highlightMax` paints the highest bar darker. */
 export function BarsChart({ data, xKey = "label", bars, height = 260, unit = "", horizontal = false, yMax, highlightMax = false }) {
   const [wrapRef, width] = useWidth();
   const plotWidth = Math.max(0, width - 56);
@@ -101,7 +99,6 @@ export function BarsChart({ data, xKey = "label", bars, height = 260, unit = "",
   );
 }
 
-/** Area/line chart in percent. Series with type "line" are drawn dashed. */
 export function TrendChart({ data, xKey = "label", series, height = 260 }) {
   return (
     <div style={{ height }} role="img" aria-label={`Chart of ${series.map((s) => s.name).join(" and ")}`}>

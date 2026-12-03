@@ -75,7 +75,6 @@ export default function StudentPage() {
   );
 }
 
-/** Lowest `n` and highest `n` rows by occupancy, never the same row in both, each in its natural order. */
 function quietAndBusy(rows, n, order) {
   const sorted = [...rows].sort((a, b) => a.occupancy - b.occupancy);
   const busy = sorted.filter((r) => r.occupancy > 0).slice(-n);
@@ -100,10 +99,8 @@ function BestTimeToVisit() {
       hasData: sessionsInRange(sessions, range).length > 0 && busiest(hourly) !== null,
       hourly,
       hours: quietAndBusy(hourly, 3, (h) => h.hour),
-      // Busiest/quietest days only make sense once there are at least two weekdays to compare.
       weekdays: weekdays.length >= 2 ? quietAndBusy(weekdays, 2, dayOrder) : null,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [monitoredSeats.length, sessions, operatingHours, minute]);
 
   return (

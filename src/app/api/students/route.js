@@ -4,7 +4,6 @@ import { parseStudentsCsv, putStudents } from "@/lib/students";
 export const dynamic = "force-dynamic";
 const MAX_BYTES = 2_000_000;
 
-// Admin uploads a CSV of students: each row is added (or updated) in the DynamoDB students table.
 export const POST = route(async (request) => {
   await requireAdmin(request);
   const text = await request.text();

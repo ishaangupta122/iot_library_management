@@ -13,17 +13,14 @@ import { addDays, cn, dateKeyOf, formatTime, hourOfDay, relativeTime, shortId } 
 
 const BAR = { occupied: "bg-brand-600", reserved: "bg-warn-500", available: "bg-ok-500", unavailable: "bg-line-strong", closed: "bg-ink-soft/45" };
 const ORDER = ["occupied", "reserved", "available", "unavailable", "closed"];
-// Shown in the legend only when some seat is in that state.
 const OPTIONAL = ["unavailable", "closed"];
 
-/** Today's hourly occupancy next to a typical day (the earlier days we have data for, up to 30). */
 function useTodayTrend() {
   const { sessions, monitoredSeats, operatingHours, nowMs } = useLibrary();
   return useMemo(() => {
     const today = dateKeyOf(nowMs);
     const base = { sessions, seatCount: monitoredSeats.length, operatingHours, nowMs };
     const todayRows = hourlyProfile({ ...base, range: { start: today, end: today } });
-    // Start the "typical" window at the first recorded day, so days before the recorder ran don't drag it down.
     const history = historyRange(sessions.filter((s) => dateKeyOf(Date.parse(s.startedAt)) < today), addDays(today, -1), 30);
     const hasHistory = history.start <= history.end && sessions.some((s) => dateKeyOf(Date.parse(s.startedAt)) < today);
     const typical = hasHistory ? hourlyProfile({ ...base, range: history }) : [];

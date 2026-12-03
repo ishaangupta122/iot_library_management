@@ -23,7 +23,6 @@ export function getFirebaseAuth() {
   return getAuth(firebaseApp());
 }
 
-// Any value ("aws") turns on live data; empty means demo mode.
 export const useLiveData = isFirebaseConfigured && Boolean(process.env.NEXT_PUBLIC_DATA_SOURCE);
 
 const databaseURL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;

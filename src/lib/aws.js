@@ -1,6 +1,3 @@
-// AWS clients shared by the API routes (Vercel) and the scripts (EC2 / laptop).
-// Vercel reserves the AWS_* variable names, so keys are read from SMARTLIB_AWS_*.
-// On EC2 those are left empty and the instance's IAM role is used instead.
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
 
@@ -19,8 +16,6 @@ export const TABLES = {
   settings: `${prefix}settings`,
   events: `${prefix}events`,
 };
-// Sessions and reservations have a GSI "byTime": partition key `pk` (always "all"),
-// sort key startedAt (sessions) or createdAt (reservations).
 export const TIME_INDEX = "byTime";
 export const PK = "all";
 
@@ -30,10 +25,8 @@ export const dynamo = () =>
     marshallOptions: { removeUndefinedValues: true },
   }));
 
-/** Unix seconds, for DynamoDB TTL attributes. */
 export const ttlAfter = (iso, days) => Math.floor(Date.parse(iso) / 1000) + days * 86_400;
 
-/** Run a Query/Scan through every page. */
 export async function readAll(input, kind = "query") {
   const Command = kind === "scan" ? ScanCommand : QueryCommand;
   const items = [];
@@ -46,7 +39,6 @@ export async function readAll(input, kind = "query") {
   return items;
 }
 
-/** Items from the byTime index whose time is between from and to (inclusive). */
 export function byTime(table, field, { from = "0", to = "9999" } = {}) {
   return readAll({
     TableName: table,

@@ -15,7 +15,6 @@ const PERIODS = [
   { value: "all", label: "All time", days: Infinity, suffix: "all time" },
 ];
 
-// useSearchParams needs a Suspense boundary in a page that is prerendered.
 export default function ReservationsPage() {
   return (
     <Suspense>
@@ -33,8 +32,6 @@ function Reservations() {
   const [search, setSearch] = usePersistentState("reservations:search", "", (v) => typeof v === "string");
   const [status, setStatus] = usePersistentState("reservations:status", "all", (v) => ["all", "active", "completed", "expired"].includes(v));
 
-  // Opened from a notification or the header search (?q=<reservation>): show that reservation.
-  // Declared after the remembered filters, so it wins over their saved values.
   const router = useRouter();
   const opened = useSearchParams().get("q");
   useEffect(() => {

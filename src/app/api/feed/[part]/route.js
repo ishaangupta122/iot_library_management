@@ -12,7 +12,6 @@ const since = () => daysAgo(LIVE_DAYS);
 const withoutPk = (items) => items.map(({ pk, ...rest }) => rest);
 
 const PARTS = {
-  // Every page, every 5 s: live seat holds (without student ids: this is public) and opening hours.
   async live() {
     const [holds, settings] = await Promise.all([
       readAll({ TableName: TABLES.holds }, "scan"),
@@ -25,20 +24,16 @@ const PARTS = {
     });
   },
 
-  // Analytics, every 60 s. Public and the same for everyone, so Vercel's CDN may share one copy for 30 s.
   async sessions() {
     const sessions = withoutPk(await byTime(TABLES.sessions, "startedAt", { from: since() }));
     return NextResponse.json({ sessions }, { headers: { "cache-control": "public, s-maxage=30, stale-while-revalidate=60" } });
   },
 
-  // Admin dashboard, every 10 s. Names students, so admins only.
   async reservations(request) {
     await requireAdmin(request);
     return json({ reservations: withoutPk(await byTime(TABLES.reservations, "createdAt", { from: since() })) });
   },
 
-  // Admin analytics and reservations beyond the live 30 days, loaded once when an admin picks a longer period.
-  // Only records older than the live window: the pages merge them with the live feed. ?days=90 or ?days=all
   async history(request) {
     await requireAdmin(request);
     const param = new URL(request.url).searchParams.get("days");

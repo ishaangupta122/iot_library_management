@@ -29,7 +29,6 @@ export const POST = route(async (request) => {
             ExpressionAttributeValues: { ":done": "completed", ":now": now, ":why": "checked-in" },
           },
         },
-        // The recorder may have checked this hold in already.
         { Delete: { TableName: TABLES.holds, Key: { seatId }, ConditionExpression: "id = :id", ExpressionAttributeValues: { ":id": hold.id } } },
       ],
     })));

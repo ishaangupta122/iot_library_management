@@ -17,12 +17,10 @@ const account = FIREBASE_SERVICE_ACCOUNT
 if (!account.clientEmail || !account.privateKey) throw new Error("Set the service account in .env.local first (see .env.local.example).");
 if (!databaseURL) throw new Error("Set NEXT_PUBLIC_FIREBASE_DATABASE_URL in .env.local.");
 
-// Firebase is only used to read the seat sensors; all records go to DynamoDB.
 const app = initializeApp({ credential: cert(account), databaseURL });
 const rtdb = getDatabase(app);
 const db = dynamo();
 
-/** Set some fields of a session. */
 const updateSession = (id, fields) => {
   const names = Object.keys(fields);
   return db.send(new UpdateCommand({
@@ -64,7 +62,7 @@ async function checkIn(seat, atMs) {
       ],
     }));
   } catch (error) {
-    if (error?.name === "TransactionCanceledException") return; // the website checked it in first
+    if (error?.name === "TransactionCanceledException") return;
     throw error;
   }
   log(`${seat.key} kiosk reservation ${hold.id} checked in`);
@@ -90,7 +88,6 @@ function cancelPendingClose(seat) {
 }
 
 async function onChange(seat, from, to, atMs) {
-  // Raw change log, deleted automatically by DynamoDB TTL after EVENTS_KEEP_DAYS.
   await db.send(new PutCommand({ TableName: TABLES.events, Item: { id: randomUUID(), seatId: seat.seatId, sensor: seat.key, from, to, at: iso(atMs), ttl: ttlAfter(iso(atMs), EVENTS_KEEP_DAYS) } }));
   log(`${seat.key} ${from} -> ${to}`);
 
