@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-/** Real clock in ms, updated every `everyMs`; null until mounted (avoids a server/client mismatch). */
 export function useNow(everyMs = 15_000) {
   const [ms, setMs] = useState(null);
   useEffect(() => {
@@ -15,7 +14,6 @@ export function useNow(everyMs = 15_000) {
 
 const PREFIX = "smartlib:";
 
-/** useState that is remembered in localStorage under `smartlib:<key>`. */
 export function usePersistentState(key, initial, isValid = () => true) {
   const [value, setValue] = useState(initial);
 
@@ -26,7 +24,6 @@ export function usePersistentState(key, initial, isValid = () => true) {
       const saved = JSON.parse(raw);
       if (isValid(saved)) setValue(saved);
     } catch {}
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   const set = useCallback(

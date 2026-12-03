@@ -41,10 +41,6 @@ function HoursPopover({ hours, nowMs, status }) {
   );
 }
 
-/**
- * "Open · closes 10 PM · Hours ▾" pill, from the real clock.
- * variant "admin" shows the time instead of the detail text; "student" adds a big clock beside it.
- */
 export function LibraryHours({ variant }) {
   const { operatingHours } = useLibrary();
   const ms = useNow();
@@ -81,7 +77,6 @@ export function LibraryHours({ variant }) {
   );
 }
 
-/** "Closed · opens …" notice shown above the seats while the library is closed. */
 export function ClosedNotice({ className }) {
   const { libraryOpen, libraryHoursText, feedStatus } = useLibrary();
   if (libraryOpen || feedStatus !== "ready") return null;

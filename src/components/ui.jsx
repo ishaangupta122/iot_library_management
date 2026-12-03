@@ -1,12 +1,9 @@
 "use client";
 
-// Shared building blocks used across the student, kiosk and admin pages.
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Armchair, Ban, CheckCircle2, Clock, Hourglass, MinusCircle, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-// ---------- Button ----------
 
 const BUTTON_VARIANTS = {
   primary: "bg-brand-600 text-white hover:bg-brand-700 shadow-card border border-brand-600 hover:border-brand-700",
@@ -29,8 +26,6 @@ export function Button({ variant = "secondary", size = "md", href, className, ch
   return <button type="button" className={classes} {...props}>{children}</button>;
 }
 
-// ---------- Card ----------
-
 export function Card({ className, children, ...props }) {
   return <section className={cn("rounded-xl border border-line bg-surface shadow-card", className)} {...props}>{children}</section>;
 }
@@ -51,7 +46,6 @@ export const CardBody = ({ className, children }) => <div className={cn("p-5", c
 
 const STAT_TONE = { ok: "text-ok-700", brand: "text-brand-700", warn: "text-warn-700", neutral: "text-ink" };
 
-/** Big number card. A null/undefined value shows "—" and "No data yet". */
 export function StatCard({ label, value, total, suffix, tone = "neutral" }) {
   const empty = value == null;
   return (
@@ -76,8 +70,6 @@ export function PageHeader({ title, description, actions }) {
     </div>
   );
 }
-
-// ---------- Empty, message and loading states ----------
 
 export function EmptyState({ icon: Icon, title, description }) {
   return (
@@ -104,10 +96,7 @@ export function MessageCard({ icon: Icon, title, text, action }) {
   );
 }
 
-/** Grey pulsing placeholder for loading skeletons. */
 export const Bar = ({ className }) => <div className={cn("animate-pulse rounded-md bg-cream-300", className)} />;
-
-// ---------- Badges ----------
 
 export const STATUS_META = {
   available: { label: "Available", tone: "ok", icon: CheckCircle2 },
@@ -133,8 +122,6 @@ export function StatusBadge({ status }) {
 }
 
 export const Pill = ({ children }) => <span className="inline-flex items-center rounded-full border border-warn-100 bg-warn-50 px-2 py-0.5 text-xs font-medium text-warn-700">{children}</span>;
-
-// ---------- Inputs ----------
 
 export function Field({ label, children }) {
   const id = useId();
@@ -191,8 +178,6 @@ export function Segmented({ value, onChange, options, label }) {
   );
 }
 
-// ---------- Overlays ----------
-
 export function Modal({ open, onClose, title, description, badge, children, footer, size = "md" }) {
   const panelRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -246,7 +231,6 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, description, co
   );
 }
 
-/** Dropdown panel. `trigger({ open, toggle, props })` renders the button; children may be a function of close(). */
 export function Popover({ trigger, children, width = "w-80", label }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);

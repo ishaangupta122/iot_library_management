@@ -1,12 +1,9 @@
-// Server-only helpers for the /api routes: Firebase Admin, JSON errors, admin check.
 import "server-only";
 import { NextResponse } from "next/server";
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getDatabase } from "firebase-admin/database";
 import { CONFIG } from "@/config";
 import { parseSensorValue } from "@/lib/seats";
-
-// ---------- Firebase Admin (Realtime Database sensors, login tokens) ----------
 
 function credential() {
   if (process.env.FIREBASE_SERVICE_ACCOUNT) return cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT));
@@ -24,7 +21,6 @@ export const adminAuth = async () => {
   return getAuth(app());
 };
 
-/** Current value (0/1/2 or null) of one seat sensor in Realtime Database. */
 export const readSensor = async (key) => parseSensorValue((await adminRtdb().ref(`sensors/${key}`).get()).val());
 
 export class ApiError extends Error {
@@ -100,7 +96,6 @@ export async function requireAdmin(request) {
   return decoded;
 }
 
-/** AWS and Firebase retry for a long time when it is overloaded or over quota; give up after `ms` with a clear message. */
 export function withTimeout(promise, ms = 10_000) {
   let timer;
   const timeout = new Promise((_, reject) => {

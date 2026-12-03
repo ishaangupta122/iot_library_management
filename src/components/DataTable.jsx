@@ -8,7 +8,6 @@ import { usePersistentState } from "@/lib/hooks";
 
 const ROWS_PER_PAGE = 10;
 
-/** Sortable, paged table. The sort order is remembered per `caption`. */
 export function DataTable({ columns, rows, rowKey = "id", initialSort, caption }) {
   const size = ROWS_PER_PAGE;
   const [sort, setSort] = usePersistentState(`table:${caption ?? "untitled"}:sort`, initialSort ?? null, (v) => v === null || (columns.some((c) => c.key === v?.key) && ["asc", "desc"].includes(v?.dir)));

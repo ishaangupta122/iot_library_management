@@ -1,6 +1,3 @@
-// Add (or with --remove, delete) generated sample sessions and reservations for the last 21 days,
-// so the analytics charts have something to show. Records are marked sample: true.
-// Uses the saved opening hours and uploaded students; skips today and any day with real data.
 import { randomUUID } from "node:crypto";
 import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { byTime, dynamo, PK, readAll, TABLES } from "../src/lib/aws.js";
@@ -52,7 +49,6 @@ const generated = {
   reservations: reservationHistory({ ...options, seed: (now + 7) % 100000, ...(people.length && { people }) }),
 };
 
-// A day with any real session or reservation keeps only its real data.
 const realDays = new Set(Object.entries(TIME_FIELD).flatMap(([c, field]) => all[c].map((r) => dayOf(r[field]))));
 const from = addDays(dateKeyOf(now), -(DAYS - 1));
 const to = addDays(dateKeyOf(now), -1);

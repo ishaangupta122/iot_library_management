@@ -1,10 +1,8 @@
-// Small helpers, dates in library time (IST), and opening hours.
 
 export const cn = (...classes) => classes.flat().filter(Boolean).join(" ");
 
 export const normalizeRoll = (value) => String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-/** Long random ids (DynamoDB) are shown as their first 8 characters. */
 export const shortId = (id) => (id && id.length > 12 ? id.slice(0, 8).toUpperCase() : id ?? "—");
 
 export const initialsOf = (name) => name.split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase();
@@ -16,8 +14,6 @@ export function compareValues(a, b) {
   if (typeof a === "number" && typeof b === "number") return a - b;
   return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
-
-// ---------- Time ----------
 
 export const LIBRARY_TIMEZONE = "Asia/Kolkata";
 const OFFSET_MS = 330 * 60_000;
@@ -65,18 +61,13 @@ export function relativeTime(value, now) {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
-// A "date key" is a library-local date, "2026-11-03".
 export const dateKeyOf = (ms) => new Date(ms + OFFSET_MS).toISOString().slice(0, 10);
 export const weekdayOf = (ms) => new Date(ms + OFFSET_MS).getUTCDay();
 export const hourOfDay = (ms) => new Date(ms + OFFSET_MS).getUTCHours();
 export const dayStartMs = (key) => Date.parse(`${key}T00:00:00.000Z`) - OFFSET_MS;
 export const addDays = (key, days) => new Date(Date.parse(`${key}T00:00:00.000Z`) + days * DAY).toISOString().slice(0, 10);
 export const daysBetween = (startKey, endKey) => Math.round((Date.parse(`${endKey}T00:00:00.000Z`) - Date.parse(`${startKey}T00:00:00.000Z`)) / DAY);
-/** Start of the library hour containing `ms`. */
 export const hourStartMs = (ms) => Math.floor((ms + OFFSET_MS) / HOUR) * HOUR - OFFSET_MS;
-
-// ---------- Opening hours ----------
-// operatingHours: [{ day: 0-6, label, open: "08:00", close: "22:00" | "24:00", closed }]
 
 export const ALL_DAY = { open: "00:00", close: "24:00" };
 export const DEFAULT_DAY = { open: "08:00", close: "22:00" };
@@ -88,7 +79,6 @@ const toMin = (hhmm) => {
 };
 export const is24h = (h) => !h.closed && h.open === ALL_DAY.open && h.close === ALL_DAY.close;
 
-/** The open interval { openMs, closeMs } on a date, or null if closed that day. */
 export function openWindow(operatingHours, key) {
   const h = operatingHours.find((x) => x.day === weekdayOf(dayStartMs(key) + 12 * HOUR));
   if (!h || h.closed) return null;
@@ -96,7 +86,6 @@ export function openWindow(operatingHours, key) {
   return { openMs: start + toMin(h.open) * MIN, closeMs: start + toMin(h.close) * MIN };
 }
 
-/** Minutes of [a, b) that fall inside the window. */
 export const overlapMin = (a, b, w) => Math.max(0, Math.min(b, w.closeMs) - Math.max(a, w.openMs)) / MIN;
 
 export function validateHours(hours) {
@@ -127,7 +116,6 @@ export const clock = (hhmm) => {
 
 export const hoursText = (h) => (!h || h.closed ? "Closed" : is24h(h) ? "Open 24 hours" : `${clock(h.open)} – ${clock(h.close)}`);
 
-/** { open, text } e.g. { open: true, text: "Open now · closes 10 PM" }. */
 export function libraryStatus(operatingHours, nowMs) {
   const today = dateKeyOf(nowMs);
   const w = openWindow(operatingHours, today);

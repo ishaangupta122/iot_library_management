@@ -1,11 +1,8 @@
-// Demo mode (no Firebase keys): a fixed "now", sample students and generated history.
-// sessionHistory / reservationHistory are also used by `npm run sample`.
 import { CONFIG, DEFAULT_HOURS as operatingHours } from "../config.js";
 import { addDays, dateKeyOf, hourOfDay, MIN, openWindow, weekdayOf } from "./utils.js";
 
 export const MOCK_NOW = "2026-11-03T09:30:00.000Z";
 
-/** Demo sensor values: Seat A occupied, B free, C on a break. */
 const DEMO_SENSORS = { ir1: 1, ir2: 0, ir3: 2 };
 
 export const students = [
@@ -22,9 +19,7 @@ export const students = [
 ];
 
 const HISTORY_DAYS = 90;
-// How likely a student is to arrive at each hour: late-morning and afternoon peaks, a lunch dip, quiet evenings.
 const HOUR_WEIGHT = { 8: 0.12, 9: 0.45, 10: 0.8, 11: 0.85, 12: 0.45, 13: 0.25, 14: 0.6, 15: 0.9, 16: 1, 17: 0.7, 18: 0.35, 19: 0.22, 20: 0.12, 21: 0.04 };
-// Sun..Sat: midweek busiest, Friday lighter, weekends quiet.
 const WEEKDAY_DEMAND = [0.3, 0.85, 1, 1, 0.9, 0.6, 0.4];
 const SEAT_POPULARITY = { "SEAT-001": 1, "SEAT-002": 0.9, "SEAT-003": 0.8 };
 const TODAY_CUTOFF_MIN = { "SEAT-001": 60, "SEAT-002": 10, "SEAT-003": 60 };
@@ -52,14 +47,12 @@ function openDays(nowMs = NOW_MS, days = HISTORY_DAYS, hours = operatingHours) {
     .map((d) => ({ ...d, weekday: weekdayOf(d.window.openMs) }));
 }
 
-/** Past sessions in the recorder's format, one list per open day. Today is excluded unless includeToday. */
 export function sessionHistory({ nowMs = NOW_MS, days = HISTORY_DAYS, hours = operatingHours, seed = 20261103, includeToday = true } = {}) {
   const rng = random(seed);
   const normal = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
   const list = [];
   for (const { daysAgo, window, weekday } of openDays(nowMs, days, hours)) {
     if (daysAgo === 0 && !includeToday) continue;
-    // Some days are much quieter than others (tests, holidays, rain), and a few are nearly empty.
     const dayBusyness = rng() < 0.08 ? 0.15 : Math.min(1.4, Math.max(0.35, 0.9 + normal() * 0.3));
     const peakShift = Math.round(normal() * 0.8);
     for (const [seatId, popularity] of Object.entries(SEAT_POPULARITY)) {
@@ -92,7 +85,6 @@ function generateSessions() {
   return withIds(list, "SES", 5);
 }
 
-/** Past kiosk reservations in the /api/reserve format: checked in (completed) or no-show (expired). */
 export function reservationHistory({ nowMs = NOW_MS, days = HISTORY_DAYS, hours = operatingHours, seed = 777, includeToday = true, people = students } = {}) {
   const rng = random(seed);
   const normal = () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());

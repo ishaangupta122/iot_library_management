@@ -1,7 +1,5 @@
-// Sensor values and how a seat's status is worked out.
 import { SEATS } from "../config.js";
 
-// What the ESP32 writes to sensors/<key> in Realtime Database.
 export const SENSOR_VALUE = { FREE: 0, OCCUPIED: 1, BREAK: 2 };
 
 export const SENSORS = SEATS.filter((s) => s.sensor).map((s) => ({ key: s.sensor, seatId: s.id }));
@@ -12,7 +10,6 @@ export function parseSensorValue(raw) {
   return value === 0 || value === 1 || value === 2 ? value : null;
 }
 
-/** The sensors node from Realtime Database → { ir1: 0 | 1 | 2 }, valid values only. */
 export function readSensors(node) {
   const out = {};
   for (const { key } of SENSORS) {
@@ -24,7 +21,6 @@ export function readSensors(node) {
 
 export const SEAT_STATUS = { AVAILABLE: "available", RESERVED: "reserved", OCCUPIED: "occupied", UNAVAILABLE: "unavailable", CLOSED: "closed" };
 
-/** A kiosk hold stays "active" in the database after it runs out; treat it as expired. */
 export function reservationStatus(reservation, now) {
   const toMs = (v) => (typeof v === "number" ? v : Date.parse(v));
   return reservation.status === "active" && toMs(reservation.expiresAt) <= toMs(now) ? "expired" : reservation.status;
@@ -36,7 +32,6 @@ const SENSOR_STATE = {
   ok: { state: "ok", label: "Reporting" },
 };
 
-/** { status, reason, sensorState, reservation } for one seat, from its sensor value (or null) and the reservations. */
 export function seatStatus(seat, value, reservations, now) {
   const sensorState = !seat.sensor ? SENSOR_STATE.none : value == null ? SENSOR_STATE.offline : SENSOR_STATE.ok;
   const reservation = reservations.find((r) => r.seatId === seat.id && reservationStatus(r, now) === "active") ?? null;
@@ -49,7 +44,6 @@ export function seatStatus(seat, value, reservations, now) {
   return result(SEAT_STATUS.AVAILABLE, "Empty and free to use");
 }
 
-/** Counts per status. occupancyRate is over seats whose sensor reports while the library is open; null if there are none (e.g. closed). */
 export function countByStatus(seatViews) {
   const counts = { available: 0, reserved: 0, occupied: 0, unavailable: 0, closed: 0 };
   for (const seat of seatViews) counts[seat.status] += 1;

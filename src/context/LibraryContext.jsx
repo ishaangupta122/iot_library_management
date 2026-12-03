@@ -1,8 +1,5 @@
 "use client";
 
-// All library data for every page: seats, reservations, sessions and opening hours.
-// Live mode: seat sensors from Firebase Realtime Database (instant), everything else
-// polled from DynamoDB through /api/feed/*. Demo mode (no Firebase keys): generated data.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onValue, ref } from "firebase/database";
 import { CONFIG, DEFAULT_HOURS, FLOORS, LIBRARY_NAME, SEATS } from "@/config";
@@ -19,7 +16,6 @@ const newestFirst = (a, b) => b.createdAt.localeCompare(a.createdAt);
 const ok = (extra) => ({ ok: true, ...extra });
 const fail = (error) => ({ ok: false, error });
 
-/** Bearer header for admin-only API calls. */
 export const adminHeaders = async () => ({ authorization: `Bearer ${await getFirebaseAuth().currentUser.getIdToken()}` });
 
 async function getJson(url, headers) {
@@ -29,7 +25,6 @@ async function getJson(url, headers) {
   return body;
 }
 
-/** Call load() now and every `ms` while the tab is visible; pass its result to onData. */
 function poll(load, onData, ms, onError) {
   let stopped = false;
   const tick = async () => {
@@ -52,7 +47,6 @@ function poll(load, onData, ms, onError) {
   };
 }
 
-/** Live data. `null` fields are still loading. Reservations (with student names) load for admins only. */
 function useLiveFeed(enabled, isAdmin) {
   const [state, setState] = useState({ config: null, sensors: null, holds: null, sessions: null });
   const [reservations, setReservations] = useState(null);
@@ -84,7 +78,6 @@ function useLiveFeed(enabled, isAdmin) {
   return { ...state, reservations, ready, error };
 }
 
-/** Browser online/offline. */
 function useOnline() {
   const [online, setOnline] = useState(true);
   useEffect(() => {
@@ -106,14 +99,12 @@ export function LibraryProvider({ children }) {
   const [demo, setDemo] = useState(() => (useLiveData ? null : createDemoState()));
   const [toasts, setToasts] = useState([]);
   const online = useOnline();
-  // Hours just saved by this admin, shown until the next poll returns them from the server.
   const [savedHours, setSavedHours] = useState(null);
   const serverHours = live.config?.operatingHours;
   useEffect(() => {
     if (savedHours && JSON.stringify(serverHours) === JSON.stringify(savedHours)) setSavedHours(null);
   }, [serverHours, savedHours]);
 
-  // The clock: real time when live, a fixed demo morning otherwise. Ticks every second on the kiosk/student pages.
   const [clockRunning, setClockRunning] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.parse(MOCK_NOW));
   useEffect(() => {
@@ -125,7 +116,6 @@ export function LibraryProvider({ children }) {
   }, [clockRunning]);
   const now = new Date(nowMs).toISOString();
 
-  // Demo mode shows a short loading state too, so the skeletons can be seen.
   const [demoLoaded, setDemoLoaded] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setDemoLoaded(true), 600);
@@ -147,7 +137,6 @@ export function LibraryProvider({ children }) {
     return {
       operatingHours: Array.isArray(hours) && hours.length === 7 ? hours : DEFAULT_HOURS,
       sensors: live.sensors ?? {},
-      // Admins get full reservations; everyone else only the anonymous seat holds.
       reservations: live.reservations ?? live.holds ?? [],
       sessions: live.sessions ?? [],
     };
@@ -161,13 +150,11 @@ export function LibraryProvider({ children }) {
       floor: floorById.get(seat.floorId),
       ...seatStatus(seat, seat.sensor ? data.sensors[seat.sensor] ?? null : null, data.reservations, now),
     }));
-    // After hours every seat shows as closed, for staff too (admins still see the sensor state in the seat details).
     const closed = (s) => ({ ...s, status: SEAT_STATUS.CLOSED, reason: "Library closed", reservation: null });
     const seatViews = hours.open ? liveViews : liveViews.map(closed);
     const seatById = new Map(seatViews.map((s) => [s.id, s]));
     const toReservationView = (r) => ({ ...r, status: reservationStatus(r, now), seat: seatById.get(r.seatId) ?? null });
     const reservationViews = data.reservations.map(toReservationView).sort(newestFirst);
-    // Students and the kiosk don't see seats whose sensor isn't reporting.
     const publicSeatViews = seatViews.filter((_, i) => liveViews[i].status !== SEAT_STATUS.UNAVAILABLE);
     return {
       seatViews,
@@ -183,7 +170,6 @@ export function LibraryProvider({ children }) {
     };
   }, [data, now, nowMs]);
 
-  // When a reserved seat becomes occupied, mark the reservation checked in (the recorder does this too).
   const checkedIn = useRef(new Set());
   useEffect(() => {
     if (!useLiveData) return;
@@ -208,7 +194,6 @@ export function LibraryProvider({ children }) {
           return fail("Can't reach the library system. Please try again.");
         }
       }
-      // Demo mode: the same checks as /api/reserve, against the demo data.
       if (!derived.libraryOpen) return fail(`The library is closed. ${derived.libraryHoursText.replace(/^Closed · o/, "O")}.`);
       const seat = derived.seatById.get(seatId);
       const student = demoStudents.find((s) => s.id === normalizeRoll(scanned));
@@ -275,7 +260,6 @@ export function useLibrary() {
   return ctx;
 }
 
-// Records older than the live window, per period, kept for a few minutes so switching periods doesn't reload them.
 const olderCache = new Map();
 const OLDER_CACHE_MS = 10 * 60_000;
 const cachedOlder = (key) => {
@@ -284,11 +268,6 @@ const cachedOlder = (key) => {
 };
 const mergeById = (older, recent) => [...new Map([...older, ...recent].map((x) => [x.id, x])).values()];
 
-/**
- * Sessions and reservation views for the last `days` days (Infinity = all time), for admin pages.
- * Up to the live window (30 days) this is the live data. Beyond it, older records are loaded once
- * from /api/feed/history and merged with the live data, so today's numbers stay current.
- */
 export function useHistory(days) {
   const { isLive, sessions, reservationViews, toReservationView } = useLibrary();
   const needsOlder = isLive && days > CONFIG.history.loadDays;

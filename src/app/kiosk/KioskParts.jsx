@@ -1,6 +1,5 @@
 "use client";
 
-// Kiosk pieces: the reserve dialog with the barcode scanner, the confirmation, and full-screen messages.
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Armchair, Camera, CheckCircle2, Clock, DoorClosed, Keyboard, WifiOff, X } from "lucide-react";
 import { Bar, Button, Card, Modal, StatusBadge } from "@/components/ui";
@@ -87,7 +86,6 @@ export function KioskReserveModal({ seatId, onClose, onReserved }) {
 const FORMATS = ["code_128", "code_39"];
 const CAMERA = { video: { facingMode: { ideal: "environment" } }, audio: false };
 
-/** Reads Code 128 / Code 39 ID card barcodes from the camera (BarcodeDetector, or ZXing as a fallback). */
 function BarcodeScanner({ onScan }) {
   const videoRef = useRef(null);
   const onScanRef = useRef(onScan);

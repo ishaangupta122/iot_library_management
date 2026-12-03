@@ -1,6 +1,5 @@
 "use client";
 
-// Admin top bar: breadcrumb, live-feed state, library hours, search and reservation notifications.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -105,7 +104,6 @@ function GlobalSearch() {
   );
 }
 
-/** Reservations page, searched for one reservation. */
 const reservationHref = (id) => `/admin/reservations?q=${encodeURIComponent(shortId(id))}`;
 
 const MAX_ITEMS = 30;
@@ -132,18 +130,12 @@ const KIND_ICON = { new: CalendarClock, in: CalendarCheck, exp: CalendarX };
 const READ_KEY = "smartlib:notifications:read";
 const OLD_READ_KEY = "smartlib:notifications:lastReadAt";
 
-/**
- * Which notifications this browser has read: everything up to `since`, plus the ids in `ids`.
- * Ids (not a time) for "Mark all as read", because reservations arrive up to 10 s after they happen
- * and would otherwise count as read without ever being seen. On the first visit everything already
- * there counts as read, so a new browser doesn't start with a week of old activity as unread.
- */
 function useReadState(events) {
   const { feedStatus, nowMs } = useLibrary();
   const [read, setRead] = useState(null);
 
   useEffect(() => {
-    if (read || feedStatus !== "ready") return; // wait for the real clock and data
+    if (read || feedStatus !== "ready") return;
     let saved = null;
     try {
       saved = JSON.parse(localStorage.getItem(READ_KEY));
@@ -165,7 +157,6 @@ function useReadState(events) {
 
   const ids = useMemo(() => new Set(read?.ids), [read]);
   const isUnread = (e) => Boolean(read) && e.at > read.since && !ids.has(e.id);
-  // Keep only ids still listed, so the stored list stays small.
   const markRead = (toMark) => read && save({ since: read.since, ids: [...new Set([...read.ids.filter((id) => events.some((e) => e.id === id)), ...toMark.map((e) => e.id)])] });
   return { isUnread, markRead };
 }

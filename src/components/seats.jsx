@@ -71,11 +71,6 @@ function SeatLegend({ large }) {
   );
 }
 
-/**
- * One card per floor with its seat tiles.
- * `large` is the kiosk look; `showCount` shows "n of m occupied" instead of the legend (admin);
- * `isDisabled(seat)` greys out seats that can't be picked.
- */
 export function SeatFloors({ seats, onSelect, large = false, showCount = false, isDisabled }) {
   const { floors } = useLibrary();
   const groups = floors.map((floor) => ({ floor, seats: seats.filter((s) => s.floorId === floor.id) })).filter((g) => g.seats.length);
@@ -117,7 +112,6 @@ function Row({ label, children }) {
   );
 }
 
-/** Seat popup. Admins also see the sensor and who holds the seat. */
 export function SeatDetails({ seatId, onClose, admin = false }) {
   const { seatById, publicSeatViews, nowMs } = useLibrary();
   const seat = !seatId ? null : admin ? seatById.get(seatId) : publicSeatViews.find((s) => s.id === seatId);

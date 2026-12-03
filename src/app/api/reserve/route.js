@@ -65,7 +65,6 @@ export const POST = route(async (request) => {
       TransactItems: [
         { Put: { TableName: TABLES.reservations, Item: { ...reservation, pk: PK } } },
         {
-          // Only one live hold per seat: fails if another kiosk reserved it a moment ago.
           Put: {
             TableName: TABLES.holds,
             Item: { id: reservation.id, seatId, studentId: roll, createdAt: now, expiresAt: reservation.expiresAt, durationMinutes, status: "active", ttl: ttlAfter(reservation.expiresAt, 1) },
