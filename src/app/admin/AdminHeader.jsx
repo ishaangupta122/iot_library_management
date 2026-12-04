@@ -1,14 +1,15 @@
 "use client";
 
+import { Armchair, BarChart3, Bell, CalendarCheck, CalendarClock, CalendarX, FileText, LayoutDashboard, Menu, Radio, Search, Settings } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Armchair, BarChart3, Bell, CalendarCheck, CalendarClock, CalendarX, FileText, LayoutDashboard, Menu, Radio, Search, Settings } from "lucide-react";
-import { Popover } from "@/components/ui";
-import { LibraryHours } from "@/components/hours";
+import { LibraryClock } from "@/components/hours";
 import { useLibrary } from "@/context/LibraryContext";
+import { Popover } from "@/components/ui";
+import { cn, relativeTime } from "@/lib/utils";
 import { CONFIG } from "@/config";
-import { cn, relativeTime, shortId } from "@/lib/utils";
+
 export const NAV_ITEMS = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/monitoring", label: "Live Monitoring", icon: Radio },
@@ -17,9 +18,12 @@ export const NAV_ITEMS = [
   { href: "/admin/settings", label: "Settings", icon: Settings },
 ];
 
-export function AdminHeader({ onOpenMenu }) {
-  const pathname = usePathname();
-  const page = NAV_ITEMS.find((item) => item.href === pathname) ?? NAV_ITEMS[0];
+function findNavItem(pathname) {
+  return NAV_ITEMS.find((item) => item.href === pathname) ?? NAV_ITEMS[0];
+}
+
+export function Header({ onOpenMenu }) {
+  const page = findNavItem(usePathname());
   const { feedStatus } = useLibrary();
   const TAG = { loading: ["Loading", "bg-muted"], offline: ["Offline", "bg-brand-600"], error: ["Error", "bg-brand-600"] }[feedStatus];
   return (
@@ -40,7 +44,7 @@ export function AdminHeader({ onOpenMenu }) {
         </span>
       )}
       <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-3">
-        {feedStatus === "ready" && <LibraryHours variant="admin" />}
+        {feedStatus === "ready" && <LibraryClock />}
         <div className="min-w-0 flex-1 sm:max-w-88 xl:max-w-120"><GlobalSearch /></div>
         <NotificationsMenu />
       </div>
@@ -60,9 +64,9 @@ function GlobalSearch() {
     if (!q) return [];
     const match = (...fields) => fields.some((f) => f?.toLowerCase().includes(q));
     return [
-      ...NAV_ITEMS.filter((n) => match(n.label)).map((n) => ({ key: n.href, label: n.label, meta: "Page", href: n.href, icon: FileText })),
+      ...NAV_ITEMS.filter((n) => match(n.label, n.description)).map((n) => ({ key: n.href, label: n.label, meta: "Page", href: n.href, icon: FileText })),
       ...seatViews.filter((s) => match(s.number, s.id, s.floor?.name)).map((s) => ({ key: s.id, label: `Seat ${s.number}`, meta: `${s.floor?.name} · ${s.status}`, href: "/admin/monitoring", icon: Armchair })),
-      ...reservationViews.filter((r) => match(r.id, r.studentName, r.studentId)).slice(0, 4).map((r) => ({ key: r.id, label: shortId(r.id), meta: `${r.studentName} · ${r.seat ? `Seat ${r.seat.number}` : "Unknown seat"}`, href: reservationHref(r.id), icon: CalendarClock })),
+      ...reservationViews.filter((r) => match(r.id, r.studentName, r.studentId)).slice(0, 4).map((r) => ({ key: r.id, label: r.id, meta: `${r.studentName} · Seat ${r.seat?.number}`, href: reservationHref(r.id), icon: CalendarClock })),
     ].slice(0, 8);
   }, [query, seatViews, reservationViews]);
 
@@ -104,8 +108,6 @@ function GlobalSearch() {
   );
 }
 
-const reservationHref = (id) => `/admin/reservations?q=${encodeURIComponent(shortId(id))}`;
-
 const MAX_ITEMS = 30;
 const WINDOW_DAYS = CONFIG.history.notificationDays;
 const WINDOW_MS = WINDOW_DAYS * 86_400_000;
@@ -118,6 +120,7 @@ function reservationEvents(reservations, nowMs) {
     events.push({ id: `${r.id}:new`, reservationId: r.id, kind: "new", at: r.createdAt, title: "New reservation", body: `${who(r)} reserved ${seat(r)} at the kiosk for ${r.durationMinutes} min.` });
     if (r.status === "completed") events.push({ id: `${r.id}:in`, reservationId: r.id, kind: "in", at: r.closedAt ?? r.createdAt, title: "Checked in", body: `${who(r)} arrived at ${seat(r)}.` });
     if (r.status === "expired") events.push({ id: `${r.id}:exp`, reservationId: r.id, kind: "exp", at: r.closedAt ?? r.expiresAt, title: "Reservation expired", body: `${who(r)} didn't arrive at ${seat(r)} within ${r.durationMinutes} min, so the hold ended.` });
+    if (r.status === "cancelled") events.push({ id: `${r.id}:cxl`, reservationId: r.id, kind: "cxl", at: r.closedAt ?? r.createdAt, title: "Reservation cancelled", body: `The hold on ${seat(r)} for ${who(r)} was cancelled.` });
   }
   return events
     .filter((e) => e.at && Date.parse(e.at) <= nowMs && nowMs - Date.parse(e.at) <= WINDOW_MS)
@@ -125,7 +128,9 @@ function reservationEvents(reservations, nowMs) {
     .slice(0, MAX_ITEMS);
 }
 
-const KIND_ICON = { new: CalendarClock, in: CalendarCheck, exp: CalendarX };
+const KIND_ICON = { new: CalendarClock, in: CalendarCheck, exp: CalendarX, cxl: CalendarX };
+
+const reservationHref = (id) => `/admin/reservations?q=${encodeURIComponent(id)}`;
 
 const READ_KEY = "smartlib:notifications:read";
 const OLD_READ_KEY = "smartlib:notifications:lastReadAt";

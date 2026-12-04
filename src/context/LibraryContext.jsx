@@ -1,51 +1,18 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { onValue, ref } from "firebase/database";
-import { CONFIG, DEFAULT_HOURS, FLOORS, LIBRARY_NAME, SEATS } from "@/config";
-import { Toasts } from "@/components/ui";
+import { adminFetch, getDb, getRtdb, useLiveData } from "@/lib/firebase";
+import { countByStatus, deriveSeatStatus, getReservationStatus, readSensors, RESERVATION_STATUS, SEAT_STATUS } from "@/lib/seats";
+import { CONFIG, FLOORS, LIBRARY_NAME, SEATS } from "@/config";
+import { createInitialState, MOCK_NOW } from "@/lib/demo";
 import { useAuth } from "@/context/AuthContext";
-import { createDemoState, MOCK_NOW, students as demoStudents } from "@/lib/demo";
-import { getFirebaseAuth, getRtdb, useLiveData } from "@/lib/firebase";
-import { countByStatus, readSensors, reservationStatus, SEAT_STATUS, seatStatus } from "@/lib/seats";
-import { libraryStatus, MIN, normalizeHours, normalizeRoll } from "@/lib/utils";
+import { addHoursChange, dateKeyOf, libraryStatus, MIN, normalizeRoll, savedHistory, savedHours } from "@/lib/utils";
+import { Toasts } from "@/components/ui";
 
-const LibraryContext = createContext(null);
-const POLL_MS = { live: 5_000, sessions: 60_000, reservations: 10_000 };
-const newestFirst = (a, b) => b.createdAt.localeCompare(a.createdAt);
-const ok = (extra) => ({ ok: true, ...extra });
-const fail = (error) => ({ ok: false, error });
-
-export const adminHeaders = async () => ({ authorization: `Bearer ${await getFirebaseAuth().currentUser.getIdToken()}` });
-
-async function getJson(url, headers) {
-  const res = await fetch(url, { headers, cache: "no-store" });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
-  return body;
-}
-
-function poll(load, onData, ms, onError) {
-  let stopped = false;
-  const tick = async () => {
-    if (document.hidden) return;
-    try {
-      const data = await load();
-      if (!stopped && data) onData(data);
-    } catch (error) {
-      if (!stopped) onError(error);
-    }
-  };
-  tick();
-  const id = setInterval(tick, ms);
-  const onVisible = () => !document.hidden && tick();
-  document.addEventListener("visibilitychange", onVisible);
-  return () => {
-    stopped = true;
-    clearInterval(id);
-    document.removeEventListener("visibilitychange", onVisible);
-  };
-}
+const HISTORY_DAYS = CONFIG.history.days;
+const docsOf = (snapshot) => snapshot.docs.map((d) => d.data());
 
 function useLiveFeed(enabled, isAdmin) {
   const [state, setState] = useState({ config: null, sensors: null, holds: null, sessions: null });
@@ -54,56 +21,64 @@ function useLiveFeed(enabled, isAdmin) {
 
   useEffect(() => {
     if (!enabled) return undefined;
+    const db = getDb();
     const rtdb = getRtdb();
-    const set = (patch) => {
-      setError(null);
-      setState((s) => ({ ...s, ...patch }));
-    };
+    const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
     const needsHistory = !window.location.pathname.startsWith("/kiosk");
+    const fail = (e) => setError(e);
+    const set = (key) => (value) => {
+      setError(null);
+      setState((s) => ({ ...s, [key]: value }));
+    };
     const stops = [
-      rtdb ? onValue(ref(rtdb, "sensors"), (snap) => set({ sensors: readSensors(snap.val()) }), setError) : (setError(new Error("NEXT_PUBLIC_FIREBASE_DATABASE_URL is not set.")), () => {}),
-      poll(() => getJson("/api/feed/live"), ({ holds, config }) => set({ holds, config }), POLL_MS.live, setError),
-      needsHistory ? poll(() => getJson("/api/feed/sessions"), ({ sessions }) => set({ sessions }), POLL_MS.sessions, setError) : (set({ sessions: [] }), () => {}),
+      onSnapshot(doc(db, "config/settings"), (snap) => set("config")(snap.data() ?? {}), fail),
+      rtdb
+        ? onValue(ref(rtdb, "sensors"), (snap) => set("sensors")(readSensors(snap.val())), fail)
+        : (fail(new Error("NEXT_PUBLIC_FIREBASE_DATABASE_URL is not set.")), () => {}),
+      onSnapshot(collection(db, "holds"), (snap) => set("holds")(docsOf(snap)), fail),
+      needsHistory
+        ? onSnapshot(query(collection(db, "sessions"), where("startedAt", ">=", since)), (snap) => set("sessions")(docsOf(snap)), fail)
+        : (set("sessions")([]), () => {}),
     ];
     return () => stops.forEach((stop) => stop());
   }, [enabled]);
 
   useEffect(() => {
     if (!enabled || !isAdmin) return undefined;
-    const load = async () => (getFirebaseAuth()?.currentUser ? getJson("/api/feed/reservations", await adminHeaders()) : null);
-    return poll(load, (body) => setReservations(body.reservations), POLL_MS.reservations, setError);
+    let stop = () => {};
+    let stopped = false;
+    (async () => {
+      try {
+        await adminFetch("/api/admin/session");
+        if (stopped) return;
+        const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
+        stop = onSnapshot(query(collection(getDb(), "reservations"), where("createdAt", ">=", since)), (snap) => setReservations(docsOf(snap)), (e) => setError(e));
+      } catch (e) {
+        if (!stopped) setError(e);
+      }
+    })();
+    return () => {
+      stopped = true;
+      stop();
+    };
   }, [enabled, isAdmin]);
 
   const ready = enabled && Object.values(state).every((v) => v !== null) && (!isAdmin || reservations !== null);
   return { ...state, reservations, ready, error };
 }
 
-function useOnline() {
-  const [online, setOnline] = useState(true);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    update();
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  return online;
-}
+const LibraryContext = createContext(null);
+const newestFirst = (a, b) => b.createdAt.localeCompare(a.createdAt);
+
+const DEMO_LOAD_MS = 600;
+const ok = (extra) => ({ ok: true, ...extra });
+const fail = (error) => ({ ok: false, error });
 
 export function LibraryProvider({ children }) {
+  const [mock, setMock] = useState(createInitialState);
   const { user } = useAuth();
   const live = useLiveFeed(useLiveData, Boolean(user));
-  const [demo, setDemo] = useState(() => (useLiveData ? null : createDemoState()));
   const [toasts, setToasts] = useState([]);
-  const online = useOnline();
-  const [savedHours, setSavedHours] = useState(null);
-  const serverHours = live.config?.operatingHours;
-  useEffect(() => {
-    if (savedHours && JSON.stringify(serverHours) === JSON.stringify(savedHours)) setSavedHours(null);
-  }, [serverHours, savedHours]);
 
   const [clockRunning, setClockRunning] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.parse(MOCK_NOW));
@@ -116,9 +91,21 @@ export function LibraryProvider({ children }) {
   }, [clockRunning]);
   const now = new Date(nowMs).toISOString();
 
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
+  }, []);
   const [demoLoaded, setDemoLoaded] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setDemoLoaded(true), 600);
+    const t = setTimeout(() => setDemoLoaded(true), DEMO_LOAD_MS);
     return () => clearTimeout(t);
   }, []);
   const feedStatus = !online ? "offline" : useLiveData ? (live.error ? "error" : live.ready ? "ready" : "loading") : demoLoaded ? "ready" : "loading";
@@ -132,15 +119,21 @@ export function LibraryProvider({ children }) {
   const dismissToast = useCallback((id) => setToasts((list) => list.filter((t) => t.id !== id)), []);
 
   const data = useMemo(() => {
-    if (!useLiveData) return demo;
-    const hours = savedHours ?? serverHours;
+    if (!useLiveData) return { ...mock, hoursHistory: mock.hoursHistory ?? [{ from: "", hours: mock.operatingHours }] };
+    const operatingHours = savedHours(live.config?.operatingHours) ?? mock.operatingHours;
+    const history = savedHistory(live.config?.hoursHistory);
+    const holds = (live.holds ?? []).map((h) => ({ ...h, studentId: "", studentName: "", source: "kiosk", closedAt: null, closeReason: null }));
     return {
-      operatingHours: Array.isArray(hours) && hours.length === 7 ? hours : DEFAULT_HOURS,
+      operatingHours,
+      hoursHistory: history.length ? history : [{ from: "", hours: operatingHours }],
       sensors: live.sensors ?? {},
-      reservations: live.reservations ?? live.holds ?? [],
-      sessions: live.sessions ?? [],
+      reservations: live.reservations ?? holds,
+      occupancySessions: live.sessions ?? [],
+      students: [],
     };
-  }, [demo, savedHours, serverHours, live.sensors, live.holds, live.reservations, live.sessions]);
+  }, [mock, live.config, live.sensors, live.holds, live.reservations, live.sessions]);
+
+  const { sensors, reservations, occupancySessions } = data;
 
   const derived = useMemo(() => {
     const floorById = new Map(FLOORS.map((f) => [f.id, f]));
@@ -148,27 +141,15 @@ export function LibraryProvider({ children }) {
     const liveViews = SEATS.map((seat) => ({
       ...seat,
       floor: floorById.get(seat.floorId),
-      ...seatStatus(seat, seat.sensor ? data.sensors[seat.sensor] ?? null : null, data.reservations, now),
+      ...deriveSeatStatus({ seat, value: sensors[seat.sensor], reservations, now }),
     }));
     const closed = (s) => ({ ...s, status: SEAT_STATUS.CLOSED, reason: "Library closed", reservation: null });
     const seatViews = hours.open ? liveViews : liveViews.map(closed);
     const seatById = new Map(seatViews.map((s) => [s.id, s]));
-    const toReservationView = (r) => ({ ...r, status: reservationStatus(r, now), seat: seatById.get(r.seatId) ?? null });
-    const reservationViews = data.reservations.map(toReservationView).sort(newestFirst);
-    const publicSeatViews = seatViews.filter((_, i) => liveViews[i].status !== SEAT_STATUS.UNAVAILABLE);
-    return {
-      seatViews,
-      seatById,
-      toReservationView,
-      reservationViews,
-      seatCounts: countByStatus(seatViews),
-      publicSeatViews,
-      publicSeatCounts: countByStatus(publicSeatViews),
-      monitoredSeats: seatViews.filter((s) => s.sensor),
-      libraryOpen: hours.open,
-      libraryHoursText: hours.text,
-    };
-  }, [data, now, nowMs]);
+    const toReservationView = (r) => ({ ...r, status: getReservationStatus(r, now), seat: seatById.get(r.seatId) ?? null });
+    const reservationViews = reservations.map(toReservationView).sort(newestFirst);
+    return { seatViews, seatById, reservationViews, seatCounts: countByStatus(seatViews), libraryOpen: hours.open, libraryHoursText: hours.text };
+  }, [sensors, reservations, now, nowMs, data.operatingHours]);
 
   const checkedIn = useRef(new Set());
   useEffect(() => {
@@ -177,7 +158,8 @@ export function LibraryProvider({ children }) {
       const held = seat.reservation;
       if (seat.status !== SEAT_STATUS.OCCUPIED || !held || checkedIn.current.has(held.id)) continue;
       checkedIn.current.add(held.id);
-      fetch("/api/checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seatId: seat.id }) }).catch(() => checkedIn.current.delete(held.id));
+      fetch("/api/checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seatId: seat.id }) })
+        .catch(() => checkedIn.current.delete(held.id));
     }
   }, [derived.seatViews]);
 
@@ -188,6 +170,7 @@ export function LibraryProvider({ children }) {
           const res = await fetch("/api/reserve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ seatId, roll: scanned }), signal: AbortSignal.timeout(20_000) });
           const body = await res.json().catch(() => ({}));
           if (res.ok) return ok({ reservation: body.reservation });
+          console.error("Reservation failed", res.status, body);
           return fail(body.error ?? "The library system had a problem. Please try again or ask the library desk.");
         } catch (error) {
           if (error?.name === "TimeoutError") return fail("The library system is taking too long to respond. Please try again or ask the library desk.");
@@ -196,36 +179,33 @@ export function LibraryProvider({ children }) {
       }
       if (!derived.libraryOpen) return fail(`The library is closed. ${derived.libraryHoursText.replace(/^Closed · o/, "O")}.`);
       const seat = derived.seatById.get(seatId);
-      const student = demoStudents.find((s) => s.id === normalizeRoll(scanned));
+      const student = data.students.find((s) => normalizeRoll(s.id) === normalizeRoll(scanned));
       if (!student) return fail(`We don't recognise this card (${String(scanned).trim() || "nothing scanned"}). Please try again or ask the library desk.`);
       if (!seat || seat.status !== SEAT_STATUS.AVAILABLE) return fail("This seat is no longer available. Please choose another.");
-      const mine = data.reservations.filter((r) => r.studentId === student.id && reservationStatus(r, now) === "active");
-      if (mine.length >= CONFIG.reservation.maxActivePerStudent) return fail("You already hold a seat. Only one seat can be reserved at a time.");
-      const durationMinutes = CONFIG.reservation.holdMinutes;
+      const mine = reservations.filter((r) => r.studentId === student.id && getReservationStatus(r, now) === RESERVATION_STATUS.ACTIVE);
+      if (mine.length) return fail("You already hold a seat. Only one seat can be reserved at a time.");
+      const holdMinutes = CONFIG.reservation.holdMinutes;
       const reservation = {
         id: `RSV-${Date.now()}`, seatId, studentId: student.id, studentName: student.name, source: "kiosk",
-        createdAt: now, expiresAt: new Date(nowMs + durationMinutes * MIN).toISOString(), durationMinutes,
-        status: "active", closedAt: null, closeReason: null,
+        createdAt: now, expiresAt: new Date(nowMs + holdMinutes * MIN).toISOString(), durationMinutes: holdMinutes,
+        status: RESERVATION_STATUS.ACTIVE, closedAt: null, closeReason: null,
       };
-      setDemo((d) => ({ ...d, reservations: [...d.reservations, reservation] }));
-      return ok({ reservation });
+      setMock((d) => ({ ...d, reservations: [...d.reservations, reservation] }));
+      return ok({ reservation: { id: reservation.id, seatId, studentName: student.name, durationMinutes: holdMinutes, expiresAt: reservation.expiresAt } });
     },
-    [derived, data.reservations, now, nowMs],
+    [derived.seatById, derived.libraryOpen, derived.libraryHoursText, data.students, reservations, now, nowMs],
   );
 
   const updateOperatingHours = useCallback(async (hours) => {
     if (!useLiveData) {
-      setDemo((d) => ({ ...d, operatingHours: hours }));
+      setMock((d) => ({ ...d, operatingHours: hours, hoursHistory: addHoursChange(d.hoursHistory ?? [{ from: "", hours: d.operatingHours }], hours, dateKeyOf(Date.now()), CONFIG.history.days) }));
       return ok();
     }
     try {
-      const res = await fetch("/api/settings", { method: "POST", headers: { "content-type": "application/json", ...(await adminHeaders()) }, body: JSON.stringify({ operatingHours: hours }) });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) return fail(body.error ?? "Couldn't save the opening hours.");
-      setSavedHours(normalizeHours(hours));
+      await adminFetch("/api/settings", { operatingHours: hours });
       return ok();
-    } catch {
-      return fail("Can't reach the server. Please try again.");
+    } catch (error) {
+      return fail(error.message);
     }
   }, []);
 
@@ -236,9 +216,10 @@ export function LibraryProvider({ children }) {
     now,
     nowMs,
     libraryName: LIBRARY_NAME,
-    floors: FLOORS,
     operatingHours: data.operatingHours,
-    sessions: data.sessions,
+    hoursHistory: data.hoursHistory,
+    floors: FLOORS,
+    occupancySessions,
     ...derived,
     setClockRunning,
     reserveWithCard,
@@ -258,56 +239,4 @@ export function useLibrary() {
   const ctx = useContext(LibraryContext);
   if (!ctx) throw new Error("useLibrary must be used inside <LibraryProvider>");
   return ctx;
-}
-
-const olderCache = new Map();
-const OLDER_CACHE_MS = 10 * 60_000;
-const cachedOlder = (key) => {
-  const hit = olderCache.get(key);
-  return hit && Date.now() - hit.at < OLDER_CACHE_MS ? hit : null;
-};
-const mergeById = (older, recent) => [...new Map([...older, ...recent].map((x) => [x.id, x])).values()];
-
-export function useHistory(days) {
-  const { isLive, sessions, reservationViews, toReservationView } = useLibrary();
-  const needsOlder = isLive && days > CONFIG.history.loadDays;
-  const key = Number.isFinite(days) ? String(days) : "all";
-  const [older, setOlder] = useState(null);
-  const [error, setError] = useState(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!needsOlder) return undefined;
-    let stopped = false;
-    const hit = cachedOlder(key);
-    setError(null);
-    setOlder(hit);
-    if (!hit) {
-      (async () => {
-        try {
-          const body = await getJson(`/api/feed/history?days=${key}`, await adminHeaders());
-          const entry = { key, at: Date.now(), sessions: body.sessions, reservations: body.reservations };
-          olderCache.set(key, entry);
-          if (!stopped) setOlder(entry);
-        } catch (e) {
-          if (!stopped) setError(e);
-        }
-      })();
-    }
-    return () => {
-      stopped = true;
-    };
-  }, [needsOlder, key, attempt]);
-
-  return useMemo(() => {
-    const current = older?.key === key ? older : null;
-    if (!needsOlder) return { sessions, reservations: reservationViews, loading: false, error: null };
-    if (!current) return { sessions: [], reservations: [], loading: !error, error, retry: () => setAttempt((n) => n + 1) };
-    return {
-      sessions: mergeById(current.sessions, sessions),
-      reservations: mergeById(current.reservations.map(toReservationView), reservationViews).sort(newestFirst),
-      loading: false,
-      error: null,
-    };
-  }, [needsOlder, key, older, error, sessions, reservationViews, toReservationView]);
 }

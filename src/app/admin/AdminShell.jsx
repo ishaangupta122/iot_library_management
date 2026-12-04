@@ -1,68 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, ChevronsLeft, ChevronsRight, LibraryBig, LogOut, WifiOff, X } from "lucide-react";
-import { Bar, Button, Card, ConfirmDialog, MessageCard } from "@/components/ui";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
+import { Button, Card, ConfirmDialog, MessageCard } from "@/components/ui";
 import { useLibrary } from "@/context/LibraryContext";
+import { Header, NAV_ITEMS } from "@/app/admin/AdminHeader";
 import { cn, initialsOf } from "@/lib/utils";
-import { AdminHeader, NAV_ITEMS } from "./AdminHeader";
 
-export function AdminShell({ children }) {
+export function AdminGuard({ children }) {
   const { user, ready } = useAuth();
   const router = useRouter();
+
   useEffect(() => {
     if (ready && !user) router.replace("/login");
   }, [ready, user, router]);
+
   if (!ready || !user) {
-    return <div role="status" aria-label="Checking sign-in" className="flex min-h-screen items-center justify-center text-sm text-muted">Checking sign-in…</div>;
-  }
-  return <SignedInShell>{children}</SignedInShell>;
-}
-
-function SignedInShell({ children }) {
-  const { signOut } = useAuth();
-  const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [confirmLogout, setConfirmLogout] = useState(false);
-
-  return (
-    <div className="tight-corners min-h-screen">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2">
-        Skip to content
-      </a>
-      <Sidebar
-        collapsed={collapsed}
-        mobileOpen={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        onToggleCollapse={() => setCollapsed((c) => !c)}
-        onLogout={() => setConfirmLogout(true)}
-      />
-      <div className={cn("transition-[padding] duration-200 print:pl-0", collapsed ? "lg:pl-[72px]" : "lg:pl-64")}>
-        <AdminHeader onOpenMenu={() => setMobileOpen(true)} />
-        <main id="main" className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 sm:py-8 print:p-0">
-          <FeedGate>{children}</FeedGate>
-        </main>
+    return (
+      <div role="status" aria-label="Checking sign-in" className="flex min-h-screen items-center justify-center text-sm text-muted">
+        Checking sign-in…
       </div>
-      <ConfirmDialog
-        open={confirmLogout}
-        onClose={() => setConfirmLogout(false)}
-        onConfirm={async () => {
-          setConfirmLogout(false);
-          await signOut();
-          router.replace("/login");
-        }}
-        title="Log out of SmartLib?"
-        description="You will need to sign in again to open the admin dashboard."
-        confirmLabel="Log out"
-        cancelLabel="Stay signed in"
-      />
-    </div>
-  );
+    );
+  }
+  return children;
 }
+
+const Bar = ({ className }) => <div className={`animate-pulse rounded-md bg-cream-300 ${className}`} />;
 
 function AdminSkeleton() {
   return (
@@ -94,6 +60,48 @@ function FeedGate({ children }) {
   return <MessageCard icon={AlertTriangle} title="Something went wrong" text="We couldn't load the latest data. Please try again." action={<Button variant="primary" onClick={retryFeed}>Try again</Button>} />;
 }
 
+export function AdminShell({ children }) {
+  const { signOut } = useAuth();
+  const router = useRouter();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  return (
+    <div className="tight-corners min-h-screen">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-70 focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2">
+        Skip to content
+      </a>
+      <Sidebar
+        collapsed={collapsed}
+        mobileOpen={mobileOpen}
+        onClose={() => setMobileOpen(false)}
+        onToggleCollapse={() => setCollapsed((c) => !c)}
+        onLogout={() => setConfirmLogout(true)}
+      />
+      <div className={cn("transition-[padding] duration-200 print:pl-0", collapsed ? "lg:pl-18" : "lg:pl-64")}>
+        <Header onOpenMenu={() => setMobileOpen(true)} />
+        <main id="main" className="mx-auto w-full max-w-350 px-4 py-6 sm:px-6 sm:py-8 print:p-0">
+          <FeedGate>{children}</FeedGate>
+        </main>
+      </div>
+      <ConfirmDialog
+        open={confirmLogout}
+        onClose={() => setConfirmLogout(false)}
+        onConfirm={async () => {
+          setConfirmLogout(false);
+          await signOut();
+          router.replace("/login");
+        }}
+        title="Log out of SmartLib?"
+        description="You will need to sign in again to open the admin dashboard."
+        confirmLabel="Log out"
+        cancelLabel="Stay signed in"
+      />
+    </div>
+  );
+}
+
 function RailTip({ label, show, children }) {
   const [pos, setPos] = useState(null);
   const open = (e) => setPos(e.currentTarget.getBoundingClientRect());
@@ -105,7 +113,7 @@ function RailTip({ label, show, children }) {
         <span
           role="tooltip"
           style={{ top: pos.top + pos.height / 2, left: pos.right + 10 }}
-          className="pointer-events-none fixed z-[70] hidden -translate-y-1/2 rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-pop lg:block"
+          className="pointer-events-none fixed z-70 hidden -translate-y-1/2 rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-pop lg:block"
         >
           {label}
         </span>
@@ -129,7 +137,7 @@ function Sidebar({ collapsed, mobileOpen, onClose, onToggleCollapse, onLogout })
         className={cn(
           "on-red fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-brand-800 bg-brand-700 text-white transition-[transform,width] duration-200 print:hidden",
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
-          rail ? "lg:w-[72px]" : "lg:w-64",
+          rail ? "lg:w-18" : "lg:w-64",
         )}
       >
         <div className={cn("flex h-16 items-center gap-3 border-b border-white/10 px-4", rail && "lg:justify-center lg:px-0")}>

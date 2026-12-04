@@ -2,8 +2,7 @@ import { SEATS } from "../config.js";
 
 export const SENSOR_VALUE = { FREE: 0, OCCUPIED: 1, BREAK: 2 };
 
-export const SENSORS = SEATS.filter((s) => s.sensor).map((s) => ({ key: s.sensor, seatId: s.id }));
-export const sensorForSeat = (seatId) => SENSORS.find((s) => s.seatId === seatId) ?? null;
+export const sensorOf = (seatId) => SEATS.find((s) => s.id === seatId)?.sensor ?? null;
 
 export function parseSensorValue(raw) {
   const value = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
@@ -12,46 +11,52 @@ export function parseSensorValue(raw) {
 
 export function readSensors(node) {
   const out = {};
-  for (const { key } of SENSORS) {
-    const value = parseSensorValue(node?.[key]);
-    if (value !== null) out[key] = value;
+  for (const { sensor } of SEATS) {
+    const value = parseSensorValue(node?.[sensor]);
+    if (sensor && value !== null) out[sensor] = value;
   }
   return out;
 }
 
-export const SEAT_STATUS = { AVAILABLE: "available", RESERVED: "reserved", OCCUPIED: "occupied", UNAVAILABLE: "unavailable", CLOSED: "closed" };
-
-export function reservationStatus(reservation, now) {
-  const toMs = (v) => (typeof v === "number" ? v : Date.parse(v));
-  return reservation.status === "active" && toMs(reservation.expiresAt) <= toMs(now) ? "expired" : reservation.status;
-}
-
-const SENSOR_STATE = {
-  none: { state: "none", label: "No sensor" },
-  offline: { state: "offline", label: "No data from sensor" },
-  ok: { state: "ok", label: "Reporting" },
+export const SEAT_STATUS = {
+  AVAILABLE: "available",
+  RESERVED: "reserved",
+  OCCUPIED: "occupied",
+  CLOSED: "closed",
 };
 
-export function seatStatus(seat, value, reservations, now) {
-  const sensorState = !seat.sensor ? SENSOR_STATE.none : value == null ? SENSOR_STATE.offline : SENSOR_STATE.ok;
-  const reservation = reservations.find((r) => r.seatId === seat.id && reservationStatus(r, now) === "active") ?? null;
-  const result = (status, reason) => ({ status, reason, sensorState, reservation });
+export const RESERVATION_STATUS = {
+  ACTIVE: "active",
+  COMPLETED: "completed",
+  EXPIRED: "expired",
+  CANCELLED: "cancelled",
+};
 
-  if (sensorState.state !== "ok") return result(SEAT_STATUS.UNAVAILABLE, sensorState.label);
-  if (value === SENSOR_VALUE.OCCUPIED) return result(SEAT_STATUS.OCCUPIED, "Someone is seated");
+const toMs = (value) => (typeof value === "number" ? value : Date.parse(value));
+
+export function getReservationStatus(reservation, now) {
+  if (reservation.status === RESERVATION_STATUS.ACTIVE && toMs(reservation.expiresAt) <= toMs(now)) return RESERVATION_STATUS.EXPIRED;
+  return reservation.status;
+}
+
+function findActiveReservation(reservations, seatId, now) {
+  return reservations.find((r) => r.seatId === seatId && getReservationStatus(r, now) === RESERVATION_STATUS.ACTIVE) ?? null;
+}
+
+export function deriveSeatStatus({ seat, value, reservations, now }) {
+  const reservation = findActiveReservation(reservations, seat.id, now);
+  const occupied = value === SENSOR_VALUE.OCCUPIED;
+  const result = (status, reason) => ({ status, reason, occupied, reservation });
+
+  if (occupied) return result(SEAT_STATUS.OCCUPIED, "Someone is seated");
   if (value === SENSOR_VALUE.BREAK) return result(SEAT_STATUS.RESERVED, "On a break, seat held");
   if (reservation) return result(SEAT_STATUS.RESERVED, "Empty, held by a kiosk reservation");
   return result(SEAT_STATUS.AVAILABLE, "Empty and free to use");
 }
 
 export function countByStatus(seatViews) {
-  const counts = { available: 0, reserved: 0, occupied: 0, unavailable: 0, closed: 0 };
+  const counts = { available: 0, reserved: 0, occupied: 0, closed: 0 };
   for (const seat of seatViews) counts[seat.status] += 1;
-  const reporting = seatViews.filter((s) => s.status !== SEAT_STATUS.CLOSED && s.sensorState.state === "ok").length;
-  return {
-    ...counts,
-    total: seatViews.length,
-    reporting,
-    occupancyRate: reporting > 0 ? Math.round((counts.occupied / reporting) * 100) : null,
-  };
+  const total = seatViews.length;
+  return { ...counts, total, occupancyRate: total > 0 ? Math.round((counts.occupied / total) * 100) : null };
 }

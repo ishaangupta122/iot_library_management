@@ -1,18 +1,22 @@
-import { ApiError, json, readBody, requireAdmin, route, withTimeout } from "@/lib/server";
-import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { dynamo, TABLES } from "@/lib/aws";
-import { normalizeHours, validateHours } from "@/lib/utils";
+import { CONFIG, DEFAULT_HOURS } from "@/config";
+import { adminDb, ApiError, json, readBody, requireAdmin, route, withTimeout } from "@/lib/server";
+import { addHoursChange, dateKeyOf, normalizeHours, savedHistory, savedHours, validateHours } from "@/lib/utils";
 
 export const POST = route(async (request) => {
   await requireAdmin(request);
   const { operatingHours } = await readBody(request);
   const errors = validateHours(operatingHours);
   if (errors) throw new ApiError(400, Object.values(errors)[0]);
-  await withTimeout(dynamo().send(new UpdateCommand({
-    TableName: TABLES.settings,
-    Key: { id: "settings" },
-    UpdateExpression: "SET operatingHours = :h",
-    ExpressionAttributeValues: { ":h": normalizeHours(operatingHours) },
-  })));
+  const hours = normalizeHours(operatingHours);
+  const db = adminDb();
+  const ref = db.doc("config/settings");
+  await withTimeout(
+    db.runTransaction(async (tx) => {
+      const current = (await tx.get(ref)).data() ?? {};
+      const history = savedHistory(current.hoursHistory);
+      const past = history.length ? history : [{ from: "", hours: savedHours(current.operatingHours) ?? DEFAULT_HOURS }];
+      tx.set(ref, { operatingHours: hours, hoursHistory: addHoursChange(past, hours, dateKeyOf(Date.now()), CONFIG.history.days) }, { merge: true });
+    }),
+  );
   return json({ ok: true });
 });

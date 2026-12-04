@@ -8,8 +8,8 @@ import { usePersistentState } from "@/lib/hooks";
 
 const ROWS_PER_PAGE = 10;
 
-export function DataTable({ columns, rows, rowKey = "id", initialSort, caption }) {
-  const size = ROWS_PER_PAGE;
+export function DataTable({ columns, rows, rowKey = "id", onRowClick, initialSort, pageSize, caption, empty }) {
+  const size = pageSize ?? ROWS_PER_PAGE;
   const [sort, setSort] = usePersistentState(`table:${caption ?? "untitled"}:sort`, initialSort ?? null, (v) => v === null || (columns.some((c) => c.key === v?.key) && ["asc", "desc"].includes(v?.dir)));
   const [page, setPage] = useState(1);
 
@@ -32,13 +32,13 @@ export function DataTable({ columns, rows, rowKey = "id", initialSort, caption }
   };
 
   if (rows.length === 0) {
-    return <EmptyState icon={SearchX} title="No results" description="Try adjusting your search or filters." />;
+    return empty ?? <EmptyState icon={SearchX} title="No results" description="Try adjusting your search or filters." />;
   }
 
   return (
     <div>
       <div className="relative overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-160 text-left text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
             <tr className="border-y border-line bg-cream-50 text-xs font-semibold tracking-wide text-muted uppercase">
@@ -67,7 +67,11 @@ export function DataTable({ columns, rows, rowKey = "id", initialSort, caption }
           </thead>
           <tbody className="divide-y divide-line">
             {visible.map((row) => (
-              <tr key={row[rowKey]}>
+              <tr
+                key={row[rowKey]}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                className={cn("transition-colors", onRowClick && "cursor-pointer hover:bg-cream-50")}
+              >
                 {columns.map((col) => (
                   <td key={col.key} className={cn("px-4 py-3 align-middle", col.align === "right" && "text-right", col.className)}>
                     {col.render ? col.render(row) : row[col.key]}

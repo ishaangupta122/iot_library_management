@@ -2,16 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-export function useNow(everyMs = 15_000) {
-  const [ms, setMs] = useState(null);
-  useEffect(() => {
-    setMs(Date.now());
-    const id = setInterval(() => setMs(Date.now()), everyMs);
-    return () => clearInterval(id);
-  }, [everyMs]);
-  return ms;
-}
-
 const PREFIX = "smartlib:";
 
 export function usePersistentState(key, initial, isValid = () => true) {
@@ -23,7 +13,8 @@ export function usePersistentState(key, initial, isValid = () => true) {
       if (raw === null) return;
       const saved = JSON.parse(raw);
       if (isValid(saved)) setValue(saved);
-    } catch {}
+    } catch {
+    }
   }, [key]);
 
   const set = useCallback(
@@ -32,7 +23,8 @@ export function usePersistentState(key, initial, isValid = () => true) {
         const v = typeof next === "function" ? next(prev) : next;
         try {
           localStorage.setItem(PREFIX + key, JSON.stringify(v));
-        } catch {}
+        } catch {
+        }
         return v;
       }),
     [key],

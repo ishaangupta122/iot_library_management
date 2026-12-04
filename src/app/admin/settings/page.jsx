@@ -2,8 +2,9 @@
 
 import { useRef, useState } from "react";
 import { Button, Card, CardBody, CardHeader, Input, PageHeader } from "@/components/ui";
-import { adminHeaders, useLibrary } from "@/context/LibraryContext";
+import { useLibrary } from "@/context/LibraryContext";
 import { ALL_DAY, DEFAULT_DAY, is24h, validateHours } from "@/lib/utils";
+import { adminFetch } from "@/lib/firebase";
 
 export default function SettingsPage() {
   return (
@@ -39,7 +40,7 @@ function SettingsSection({ title, description, dirty, onSave, onCancel, children
   );
 }
 
-const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const WEEK = [0, 1, 2, 3, 4, 5, 6];
 
 const Check = ({ checked, disabled, onChange, children }) => (
   <label className={`inline-flex items-center gap-2 text-sm ${disabled ? "text-muted" : "text-ink"}`}>
@@ -68,9 +69,9 @@ function OpeningHours() {
     setDraft((d) => d.map((h) => (h.day === day ? { ...h, ...change } : h)));
   };
   const copyMonday = () => {
-    const mon = draft.find((h) => h.day === 1);
+    const mon = draft.find((h) => h.day === 0);
     setErrors({});
-    setDraft((d) => d.map((h) => (h.day >= 1 && h.day <= 5 ? { ...h, open: mon.open, close: mon.close, closed: mon.closed } : h)));
+    setDraft((d) => d.map((h) => (h.day <= 4 ? { ...h, open: mon.open, close: mon.close, closed: mon.closed } : h)));
   };
   const save = async () => {
     const found = validateHours(draft);
@@ -139,19 +140,14 @@ function StudentUpload() {
         setResult({ ok: false, text: "Uploading students needs live data (demo mode is on)." });
         return;
       }
-      const res = await fetch("/api/students", { method: "POST", headers: { "content-type": "text/csv", ...(await adminHeaders()) }, body: await file.text() });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setResult({ ok: false, text: body.error ?? "Upload failed. Please try again." });
-        return;
-      }
+      const body = await adminFetch("/api/students", await file.text(), "text/csv");
       const skipped = body.skipped ? `, ${body.skipped} row(s) skipped` : "";
       setResult({ ok: true, text: `${body.imported} student(s) imported${skipped}.` });
       notify("Student list uploaded");
       setFile(null);
       if (input.current) input.current.value = "";
-    } catch {
-      setResult({ ok: false, text: "Can't reach the server. Please try again." });
+    } catch (error) {
+      setResult({ ok: false, text: error.message });
     } finally {
       setBusy(false);
     }
@@ -174,7 +170,7 @@ function StudentUpload() {
         </div>
         <div className="flex flex-col gap-2 py-3.5 pb-1 sm:grid sm:grid-cols-[8rem_1fr] sm:items-start sm:gap-6">
           <span className="text-sm font-semibold text-ink sm:pt-2">Format</span>
-          <pre className="rounded-lg bg-cream-50 px-4 py-3 text-xs leading-relaxed text-muted">roll,name{"\n"}1024031118,Ishaan Gupta{"\n"}1024031135,Saksham Kansal</pre>
+          <pre className="rounded-lg bg-cream-50 px-4 py-3 text-xs leading-relaxed text-muted">roll no,name{"\n"}1024000001,Student Name</pre>
         </div>
       </CardBody>
       <div className="flex items-center justify-end gap-2 rounded-b-xl border-t border-line bg-cream-50 px-5 py-3">

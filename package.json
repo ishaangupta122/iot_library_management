@@ -2,7 +2,6 @@
   "name": "smart-library",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "engines": {
     "node": "24.x"
   },
@@ -15,14 +14,12 @@
     "sample:remove": "node --env-file=.env.local scripts/sample.mjs --remove"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1184.0",
-    "@aws-sdk/lib-dynamodb": "^3.1184.0",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "firebase": "^13.2.0",
-    "firebase-admin": "^14.5.0",
+    "firebase-admin": "^14.5.1",
     "lucide-react": "^1.67.0",
-    "next": "^16.4.6",
+    "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.10.1",
@@ -37,5 +34,10 @@
     "@grpc/grpc-js": "^1.14.7",
     "glob": "^14.0.3",
     "minimatch": "^11.0.4"
+  },
+  "postcss": {
+    "plugins": {
+      "@tailwindcss/postcss": {}
+    }
   }
 }

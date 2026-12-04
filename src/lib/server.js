@@ -1,12 +1,12 @@
 import "server-only";
-import { NextResponse } from "next/server";
 import { cert, getApp, getApps, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
-import { CONFIG } from "@/config";
-import { parseSensorValue } from "@/lib/seats";
+import { NextResponse } from "next/server";
+import { CONFIG } from "../config.js";
+import { ADMIN_EMAILS, isAdminEmail, normalizeRoll } from "./utils.js";
 
 function credential() {
-  if (process.env.FIREBASE_SERVICE_ACCOUNT) return cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT));
   const { FIREBASE_CLIENT_EMAIL: clientEmail, FIREBASE_PRIVATE_KEY: privateKey } = process.env;
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   if (!clientEmail || !privateKey || !projectId) throw new Error("Firebase Admin credentials are not set.");
@@ -15,13 +15,35 @@ function credential() {
 
 const app = () => (getApps().length ? getApp() : initializeApp({ credential: credential(), databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL }));
 
+export const adminDb = () => getFirestore(app());
 export const adminRtdb = () => getDatabase(app());
-export const adminAuth = async () => {
+const adminAuth = async () => {
   const { getAuth } = await import("firebase-admin/auth");
   return getAuth(app());
 };
 
-export const readSensor = async (key) => parseSensorValue((await adminRtdb().ref(`sensors/${key}`).get()).val());
+const SYNC_EVERY_MS = 5 * 60_000;
+let lastSync = { at: 0, list: "" };
+
+export async function syncAdmins({ force = false } = {}) {
+  const emails = ADMIN_EMAILS;
+  const list = emails.join(",");
+  if (!force && list === lastSync.list && Date.now() - lastSync.at < SYNC_EVERY_MS) return;
+
+  const db = adminDb();
+  const existing = await db.collection("admins").get();
+  const have = new Set(existing.docs.map((d) => d.id));
+  const batch = db.batch();
+  let writes = 0;
+  for (const doc of existing.docs) {
+    if (!emails.includes(doc.id)) (batch.delete(doc.ref), writes++);
+  }
+  for (const email of emails) {
+    if (!have.has(email)) (batch.set(db.doc(`admins/${email}`), { addedAt: new Date().toISOString() }), writes++);
+  }
+  if (writes) await batch.commit();
+  lastSync = { at: Date.now(), list };
+}
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -33,14 +55,14 @@ export class ApiError extends Error {
 export const json = (body, status = 200) => NextResponse.json(body, { status });
 
 export function route(handler) {
-  return async (request, context) => {
+  return async (request) => {
     try {
-      return await handler(request, context);
+      return await handler(request);
     } catch (error) {
       if (error instanceof ApiError) return json({ ok: false, error: error.message }, error.status);
-      if (["ProvisionedThroughputExceededException", "ThrottlingException", "RequestLimitExceeded"].includes(error?.name)) {
-        console.warn("DynamoDB is throttling requests");
-        return json({ ok: false, error: "The library system is busy right now. Please try again in a minute or ask the library desk." }, 503);
+      if (error?.code === 8 || error?.code === "resource-exhausted") {
+        console.warn("Firestore daily quota reached");
+        return json({ ok: false, error: "Reservations are paused for today because the library system has reached its daily limit. Please ask the library desk." }, 503);
       }
       console.error(error);
       return json({ ok: false, error: "Something went wrong on the server. Please try again." }, 500);
@@ -55,12 +77,6 @@ export async function readBody(request) {
     throw new ApiError(400, "Invalid request.");
   }
 }
-
-const adminEmails = () =>
-  (process.env.ADMIN_EMAILS ?? process.env.NEXT_PUBLIC_ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
 
 async function verifyToken(token) {
   try {
@@ -91,8 +107,9 @@ export async function requireAdmin(request) {
   if (!token) throw new ApiError(401, "Please sign in again.");
   const decoded = await verifyToken(token);
   if (!decoded) throw new ApiError(401, "Please sign in again.");
-  if (!adminEmails().includes((decoded.email ?? "").toLowerCase())) throw new ApiError(403, "This account does not have admin access.");
+  if (!isAdminEmail(decoded.email)) throw new ApiError(403, "This account does not have admin access.");
   if (Date.now() / 1000 - decoded.auth_time > CONFIG.admin.sessionDays * 86_400) throw new ApiError(401, "Your session has expired. Please sign in again.");
+  await withTimeout(syncAdmins());
   return decoded;
 }
 
@@ -102,4 +119,30 @@ export function withTimeout(promise, ms = 10_000) {
     timer = setTimeout(() => reject(new ApiError(503, "The library system is busy right now. Please try again in a few minutes or ask the library desk.")), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+const BATCH_SIZE = 500;
+
+export function parseStudentsCsv(text) {
+  const students = new Map();
+  let skipped = 0;
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/).filter((l) => l.trim());
+  lines.forEach((line, i) => {
+    const [first, ...rest] = line.split(",").map((c) => c.trim().replace(/^"|"$/g, "").trim());
+    if (i === 0 && /roll/i.test(first)) return;
+    const id = normalizeRoll(first);
+    const name = rest.join(", ").trim();
+    if (!id || !name) skipped += 1;
+    else students.set(id, { id, name });
+  });
+  return { students: [...students.values()], skipped };
+}
+
+export async function putStudents(students) {
+  const db = adminDb();
+  for (let i = 0; i < students.length; i += BATCH_SIZE) {
+    const batch = db.batch();
+    for (const { id, name } of students.slice(i, i + BATCH_SIZE)) batch.set(db.doc(`students/${id}`), { name }, { merge: true });
+    await batch.commit();
+  }
 }

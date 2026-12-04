@@ -1,41 +1,41 @@
 "use client";
 
+import { DoorClosed } from "lucide-react";
 import { useMemo } from "react";
-import { AlertTriangle, History } from "lucide-react";
 import { Button, MessageCard, PageHeader, Segmented, StatCard } from "@/components/ui";
 import { BarsChart, CHART_COLORS, ChartCard, TrendChart } from "@/components/charts";
-import { useHistory, useLibrary } from "@/context/LibraryContext";
+import { useLibrary } from "@/context/LibraryContext";
 import { usePersistentState } from "@/lib/hooks";
-import { averageSession, averageSessionByWeekday, bucketTrend, busiest, dailyOccupancy, historyRange, hourlyProfile, overallOccupancy, sessionsInRange, trendGranularity, weekdayProfile } from "@/lib/analytics";
+import { averageSession, averageSessionByWeekday, bucketTrend, busiest, dailyOccupancy, hasOpenDay, historyRange, hourlyProfile, openSessions, overallOccupancy, sessionsInRange, trendGranularity, weekdayProfile } from "@/lib/analytics";
 import { dateKeyOf, daysBetween, formatDuration } from "@/lib/utils";
 
 const PERIODS = [
   { value: "today", label: "Today", days: 1 },
+  { value: "7d", label: "7 days", days: 7 },
   { value: "30d", label: "30 days", days: 30 },
-  { value: "all", label: "All time", days: Infinity },
 ];
 const BAR = [{ key: "occupancy", name: "Occupancy", color: CHART_COLORS.brandSoft }];
 const round = (v) => (v == null ? null : Math.round(v));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export default function AnalyticsPage() {
-  const { monitoredSeats, operatingHours, nowMs } = useLibrary();
+  const { seatViews, occupancySessions, hoursHistory, nowMs } = useLibrary();
   const [period, setPeriod] = usePersistentState("analytics:period", "30d", (v) => PERIODS.some((p) => p.value === v));
   const { days } = PERIODS.find((p) => p.value === period);
-  const history = useHistory(days);
-  const { sessions } = history;
 
   const a = useMemo(() => {
     const today = dateKeyOf(nowMs);
+    const sessions = openSessions(occupancySessions, hoursHistory, nowMs);
     const range = historyRange(sessions, today, days);
     const inRange = sessionsInRange(sessions, range);
-    const base = { sessions, seatCount: monitoredSeats.length, operatingHours, range, nowMs };
+    const base = { sessions, seatCount: seatViews.length, hoursHistory, range, nowMs };
     const daily = dailyOccupancy(base);
     const hourly = hourlyProfile(base);
     const weekdays = weekdayProfile(daily);
     const spanDays = daysBetween(range.start, range.end) + 1;
     const granularity = trendGranularity(spanDays);
     return {
+      closed: !hasOpenDay(hoursHistory, range),
       hasData: inRange.length > 0,
       spanDays,
       granularity,
@@ -48,27 +48,24 @@ export default function AnalyticsPage() {
       top: busiest(weekdays),
       avgSession: averageSession(inRange),
     };
-  }, [monitoredSeats.length, sessions, operatingHours, days, nowMs]);
+  }, [seatViews.length, occupancySessions, hoursHistory, days, nowMs]);
 
   const showDays = days >= 7;
-  const basis = !a.hasData || !showDays ? "" : !Number.isFinite(days) ? ` Covers ${plural(a.spanDays, "day")} of data.` : a.spanDays < days ? ` Based on ${plural(a.spanDays, "day")} of data.` : "";
+  const basis = !a.hasData || !showDays ? "" : a.spanDays < days ? ` Based on ${plural(a.spanDays, "day")} of data.` : "";
   const per = { daily: "day", weekly: "week", monthly: "month" }[a.granularity];
 
-  const header = <PageHeader title="Usage Analytics" description={`How seats are used.${history.loading || history.error ? "" : basis}`} actions={<Segmented label="Period" value={period} onChange={setPeriod} options={PERIODS} />} />;
+  const header = <PageHeader title="Usage Analytics" description={`How seats are used.${basis}`} actions={<Segmented label="Period" value={period} onChange={setPeriod} options={PERIODS} />} />;
 
-  if (history.loading) {
+  if (a.closed) {
     return (
       <>
         {header}
-        <MessageCard icon={History} title="Loading older records…" text="Fetching usage from before the last 30 days. This happens once per period." />
-      </>
-    );
-  }
-  if (history.error) {
-    return (
-      <>
-        {header}
-        <MessageCard icon={AlertTriangle} title="Couldn't load older records" text={history.error.message} action={<Button variant="primary" onClick={history.retry}>Try again</Button>} />
+        <MessageCard
+          icon={DoorClosed}
+          title={days === 1 ? "Library is closed today" : "Library was closed for this period"}
+          text="Analytics cover opening hours only, so there is nothing to show."
+          action={days === 1 && <Button onClick={() => setPeriod("7d")}>View last 7 days</Button>}
+        />
       </>
     );
   }

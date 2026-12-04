@@ -2,17 +2,17 @@
 
 import { Suspense, useEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, CalendarClock, History } from "lucide-react";
-import { Button, Card, EmptyState, FilterSelect, MessageCard, PageHeader, SearchInput, Segmented, StatCard, StatusBadge } from "@/components/ui";
+import { CalendarClock } from "lucide-react";
+import { Card, EmptyState, FilterSelect, PageHeader, SearchInput, Segmented, StatCard, StatusBadge } from "@/components/ui";
 import { DataTable } from "@/components/DataTable";
-import { useHistory, useLibrary } from "@/context/LibraryContext";
+import { useLibrary } from "@/context/LibraryContext";
+import { dateKeyOf, DAY, dayStartMs, formatDateTime } from "@/lib/utils";
 import { usePersistentState } from "@/lib/hooks";
-import { DAY, dateKeyOf, dayStartMs, formatDateTime, shortId } from "@/lib/utils";
 
 const PERIODS = [
   { value: "today", label: "Today", days: 1, suffix: "today" },
+  { value: "7d", label: "7 days", days: 7, suffix: "in the last 7 days" },
   { value: "30d", label: "30 days", days: 30, suffix: "in the last 30 days" },
-  { value: "all", label: "All time", days: Infinity, suffix: "all time" },
 ];
 
 export default function ReservationsPage() {
@@ -24,10 +24,9 @@ export default function ReservationsPage() {
 }
 
 function Reservations() {
-  const { nowMs } = useLibrary();
+  const { nowMs, reservationViews } = useLibrary();
   const [period, setPeriod] = usePersistentState("reservations:period", "30d", (v) => PERIODS.some((p) => p.value === v));
   const { days, suffix } = PERIODS.find((p) => p.value === period);
-  const history = useHistory(days);
   const minute = Math.floor(nowMs / 60_000);
   const [search, setSearch] = usePersistentState("reservations:search", "", (v) => typeof v === "string");
   const [status, setStatus] = usePersistentState("reservations:status", "all", (v) => ["all", "active", "completed", "expired"].includes(v));
@@ -44,10 +43,9 @@ function Reservations() {
 
   const all = useMemo(() => {
     const nowMin = minute * 60_000;
-    const fromMs = days === 1 ? dayStartMs(dateKeyOf(nowMin)) : Number.isFinite(days) ? nowMin - days * DAY : null;
-    const from = fromMs === null ? "" : new Date(fromMs).toISOString();
-    return history.reservations.filter((r) => r.createdAt >= from);
-  }, [history.reservations, days, minute]);
+    const from = new Date(days === 1 ? dayStartMs(dateKeyOf(nowMin)) : nowMin - days * DAY).toISOString();
+    return reservationViews.filter((r) => r.status !== "cancelled" && r.createdAt >= from);
+  }, [reservationViews, days, minute]);
   const counts = useMemo(() => {
     const c = { active: 0, completed: 0, expired: 0 };
     all.forEach((r) => (c[r.status] += 1));
@@ -59,7 +57,7 @@ function Reservations() {
   }, [all, search, status]);
 
   const columns = [
-    { key: "id", header: "Reservation", sortable: true, render: (r) => <span className="font-semibold" title={r.id}>{shortId(r.id)}</span> },
+    { key: "id", header: "Reservation", sortable: true, render: (r) => <span className="font-semibold">{r.id}</span> },
     { key: "seat", header: "Seat", sortable: true, sortValue: (r) => r.seat?.number, render: (r) => (r.seat ? `Seat ${r.seat.number}` : "—") },
     { key: "studentName", header: "Student", sortable: true, render: (r) => (<div><p>{r.studentName}</p><p className="text-xs text-muted">{r.studentId}</p></div>) },
     { key: "createdAt", header: "Created", sortable: true, render: (r) => formatDateTime(r.createdAt) },
@@ -67,12 +65,6 @@ function Reservations() {
   ];
 
   const header = <PageHeader title="Reservations" description="Short seat holds, not proof of occupancy." actions={<Segmented label="Period" value={period} onChange={setPeriod} options={PERIODS} />} />;
-  if (history.loading) {
-    return <>{header}<MessageCard icon={History} title="Loading older reservations…" text="Fetching reservations from before the last 30 days. This happens once per period." /></>;
-  }
-  if (history.error) {
-    return <>{header}<MessageCard icon={AlertTriangle} title="Couldn't load older reservations" text={history.error.message} action={<Button variant="primary" onClick={history.retry}>Try again</Button>} /></>;
-  }
 
   return (
     <>

@@ -2,10 +2,141 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Armchair, Camera, CheckCircle2, Clock, DoorClosed, Keyboard, WifiOff, X } from "lucide-react";
-import { Bar, Button, Card, Modal, StatusBadge } from "@/components/ui";
+import { Button, Card, Modal, StatusBadge } from "@/components/ui";
 import { useLibrary } from "@/context/LibraryContext";
 import { CONFIG } from "@/config";
 import { formatDuration, formatTime } from "@/lib/utils";
+
+const FORMATS = ["code_128", "code_39"];
+const CAMERA = { video: { facingMode: { ideal: "environment" } }, audio: false };
+
+function BarcodeScanner({ onScan }) {
+  const videoRef = useRef(null);
+  const onScanRef = useRef(onScan);
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    onScanRef.current = onScan;
+  });
+
+  useEffect(() => {
+    let stopped = false;
+    let stream;
+    let timer;
+    let controls;
+
+    const found = (text) => {
+      if (stopped || !text) return;
+      stopped = true;
+      onScanRef.current(text.trim());
+    };
+
+    async function start() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        return setProblem("The camera needs a secure (https) connection.");
+      }
+      try {
+        const video = videoRef.current;
+        if ("BarcodeDetector" in window) {
+          stream = await navigator.mediaDevices.getUserMedia(CAMERA);
+          if (stopped) return stream.getTracks().forEach((t) => t.stop());
+          video.srcObject = stream;
+          await video.play();
+          const detector = new window.BarcodeDetector({ formats: FORMATS });
+          const tick = async () => {
+            if (stopped) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes[0]?.rawValue) return found(codes[0].rawValue);
+            } catch {
+            }
+            timer = setTimeout(tick, 150);
+          };
+          tick();
+        } else {
+          const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+          const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.CODE_128, BarcodeFormat.CODE_39]]]);
+          const reader = new BrowserMultiFormatReader(hints);
+          const handle = await reader.decodeFromConstraints(CAMERA, video, (result) => result && found(result.getText()));
+          if (stopped) handle.stop();
+          else controls = handle;
+        }
+      } catch (error) {
+        setProblem(error?.name === "NotAllowedError" ? "Camera access was blocked. Allow the camera for this page and try again." : "Couldn't start the camera on this device.");
+      }
+    }
+
+    start();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+      controls?.stop();
+    };
+  }, []);
+
+  if (problem) {
+    return (
+      <div role="alert" className="flex flex-col items-center rounded-xl border border-line-strong bg-cream-100 px-6 py-8 text-center">
+        <Camera size={40} aria-hidden="true" className="text-muted" />
+        <p className="mt-3 text-base font-semibold text-ink">{problem}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative overflow-hidden rounded-xl bg-black">
+      <video ref={videoRef} muted playsInline aria-label="Camera view for scanning your ID card" className="aspect-[4/3] w-full object-cover" />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-[10%] top-1/2 h-[38%] -translate-y-1/2 rounded-lg border-2 border-white/80" />
+    </div>
+  );
+}
+
+const Bar = ({ className }) => <div className={`animate-pulse rounded-md bg-cream-300 ${className}`} />;
+
+export function KioskSkeleton() {
+  return (
+    <div role="status" aria-busy="true" aria-label="Loading seats">
+      <Card>
+        <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
+          <Bar className="h-6 w-36" />
+          <Bar className="hidden h-4 w-80 sm:block" />
+        </div>
+        <div className="grid grid-cols-2 gap-5 p-6 sm:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="flex aspect-square flex-col items-center justify-center gap-3 rounded-xl border-2 border-line p-2">
+              <Bar className="h-12 w-14" />
+              <Bar className="h-4 w-16" />
+              <Bar className="h-3 w-20" />
+            </div>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+const MESSAGES = {
+  offline: { icon: WifiOff, title: "Reservations are paused", text: "This kiosk can't reach the library system.", note: "Please ask the library desk for help." },
+  error: { icon: AlertTriangle, title: "Something went wrong", text: "We couldn't load the seats.", note: "Please try again." },
+  full: { icon: Armchair, title: "All seats are taken right now", text: "Please check back in a few minutes.", note: "This screen updates by itself." },
+  closed: { icon: DoorClosed, title: "The library is closed", text: "Reservations open when the library opens.", note: "Reservations are paused until then." },
+};
+
+export function KioskMessage({ kind, onRetry, text: customText, note: customNote }) {
+  const { icon: Icon, title, text: defaultText, note: defaultNote } = MESSAGES[kind];
+  const note = customNote ?? defaultNote;
+  const text = customText ?? defaultText;
+  return (
+    <Card className={`flex flex-col items-center px-8 text-center ${kind === "full" ? "py-8" : "py-16"}`} role={kind === "full" ? "status" : "alert"}>
+      <Icon size={kind === "full" ? 36 : 48} aria-hidden="true" className="text-muted" />
+      <p className="mt-4 font-display text-3xl font-medium">{title}</p>
+      <p className="mt-3 text-xl font-medium text-ink">{text}</p>
+      {note && <p className="mt-1 text-base text-muted">{note}</p>}
+      {kind === "error" && onRetry && <Button size="lg" variant="primary" className="mt-7" onClick={onRetry}>Try again</Button>}
+    </Card>
+  );
+}
 
 export function KioskReserveModal({ seatId, onClose, onReserved }) {
   const { seatById, reserveWithCard } = useLibrary();
@@ -57,7 +188,7 @@ export function KioskReserveModal({ seatId, onClose, onReserved }) {
               >
                 <label htmlFor="roll" className="mb-2 block text-center text-sm font-medium text-ink-soft">Roll number (as printed on your ID card)</label>
                 <div className="mx-auto flex max-w-sm gap-2">
-                  <input id="roll" autoFocus inputMode="numeric" autoComplete="off" value={roll} onChange={(e) => setRoll(e.target.value)} placeholder="e.g. 1024031118" className="h-12 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-3 text-lg tabular-nums" />
+                  <input id="roll" autoFocus inputMode="numeric" autoComplete="off" value={roll} onChange={(e) => setRoll(e.target.value)} placeholder="e.g. 1001" className="h-12 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-3 text-lg tabular-nums" />
                   <Button type="submit" variant="primary" className="h-12" disabled={!roll.trim()}>Reserve seat</Button>
                 </div>
               </form>
@@ -80,90 +211,6 @@ export function KioskReserveModal({ seatId, onClose, onReserved }) {
       )}
 
     </Modal>
-  );
-}
-
-const FORMATS = ["code_128", "code_39"];
-const CAMERA = { video: { facingMode: { ideal: "environment" } }, audio: false };
-
-function BarcodeScanner({ onScan }) {
-  const videoRef = useRef(null);
-  const onScanRef = useRef(onScan);
-  const [problem, setProblem] = useState("");
-
-  useEffect(() => {
-    onScanRef.current = onScan;
-  });
-
-  useEffect(() => {
-    let stopped = false;
-    let stream;
-    let timer;
-    let controls;
-
-    const found = (text) => {
-      if (stopped || !text) return;
-      stopped = true;
-      onScanRef.current(text.trim());
-    };
-
-    async function start() {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        return setProblem("The camera needs a secure (https) connection.");
-      }
-      try {
-        const video = videoRef.current;
-        if ("BarcodeDetector" in window) {
-          stream = await navigator.mediaDevices.getUserMedia(CAMERA);
-          if (stopped) return stream.getTracks().forEach((t) => t.stop());
-          video.srcObject = stream;
-          await video.play();
-          const detector = new window.BarcodeDetector({ formats: FORMATS });
-          const tick = async () => {
-            if (stopped) return;
-            try {
-              const codes = await detector.detect(video);
-              if (codes[0]?.rawValue) return found(codes[0].rawValue);
-            } catch {}
-            timer = setTimeout(tick, 150);
-          };
-          tick();
-        } else {
-          const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
-          const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.CODE_128, BarcodeFormat.CODE_39]]]);
-          const reader = new BrowserMultiFormatReader(hints);
-          const handle = await reader.decodeFromConstraints(CAMERA, video, (result) => result && found(result.getText()));
-          if (stopped) handle.stop();
-          else controls = handle;
-        }
-      } catch (error) {
-        setProblem(error?.name === "NotAllowedError" ? "Camera access was blocked. Allow the camera for this page and try again." : "Couldn't start the camera on this device.");
-      }
-    }
-
-    start();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-      controls?.stop();
-    };
-  }, []);
-
-  if (problem) {
-    return (
-      <div role="alert" className="flex flex-col items-center rounded-xl border border-line-strong bg-cream-100 px-6 py-8 text-center">
-        <Camera size={40} aria-hidden="true" className="text-muted" />
-        <p className="mt-3 text-base font-semibold text-ink">{problem}</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="relative overflow-hidden rounded-xl bg-black">
-      <video ref={videoRef} muted playsInline aria-label="Camera view for scanning your ID card" className="aspect-[4/3] w-full object-cover" />
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-[10%] top-1/2 h-[38%] -translate-y-1/2 rounded-lg border-2 border-white/80" />
-    </div>
   );
 }
 
@@ -193,48 +240,5 @@ export function KioskConfirmation({ reservation: r, onClose }) {
         </div>
       </div>
     </div>
-  );
-}
-
-export function KioskSkeleton() {
-  return (
-    <div role="status" aria-busy="true" aria-label="Loading seats">
-      <Card>
-        <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
-          <Bar className="h-6 w-36" />
-          <Bar className="hidden h-4 w-80 sm:block" />
-        </div>
-        <div className="grid grid-cols-2 gap-5 p-6 sm:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="flex aspect-square flex-col items-center justify-center gap-3 rounded-xl border-2 border-line p-2">
-              <Bar className="h-12 w-14" />
-              <Bar className="h-4 w-16" />
-              <Bar className="h-3 w-20" />
-            </div>
-          ))}
-        </div>
-      </Card>
-    </div>
-  );
-}
-
-const MESSAGES = {
-  offline: { icon: WifiOff, title: "Reservations are paused", text: "This kiosk can't reach the library system.", note: "Please ask the library desk for help." },
-  error: { icon: AlertTriangle, title: "Something went wrong", text: "We couldn't load the seats.", note: "Please try again." },
-  full: { icon: Armchair, title: "All seats are taken right now", text: "Please check back in a few minutes.", note: "This screen updates by itself." },
-  closed: { icon: DoorClosed, title: "The library is closed", text: "Reservations open when the library opens.", note: "Reservations are paused until then." },
-};
-
-export function KioskMessage({ kind, onRetry, text: customText }) {
-  const { icon: Icon, title, text: defaultText, note } = MESSAGES[kind];
-  const text = customText ?? defaultText;
-  return (
-    <Card className={`flex flex-col items-center px-8 text-center ${kind === "full" ? "py-8" : "py-16"}`} role={kind === "full" ? "status" : "alert"}>
-      <Icon size={kind === "full" ? 36 : 48} aria-hidden="true" className="text-muted" />
-      <p className="mt-4 font-display text-3xl font-medium">{title}</p>
-      <p className="mt-3 text-xl font-medium text-ink">{text}</p>
-      {note && <p className="mt-1 text-base text-muted">{note}</p>}
-      {kind === "error" && onRetry && <Button size="lg" variant="primary" className="mt-7" onClick={onRetry}>Try again</Button>}
-    </Card>
   );
 }

@@ -1,83 +1,56 @@
 import { cert, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
-import { randomUUID } from "node:crypto";
-import { DeleteCommand, GetCommand, PutCommand, TransactWriteCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
-import { byTime, dynamo, PK, TABLES, ttlAfter } from "../src/lib/aws.js";
-import { parseSensorValue, SENSORS, SENSOR_VALUE } from "../src/lib/seats.js";
-import { CONFIG } from "../src/config.js";
+import { parseSensorValue, SENSOR_VALUE } from "../src/lib/seats.js";
+import { CONFIG, SEATS } from "../src/config.js";
 
 const GRACE_MS = CONFIG.sessions.graceMinutes * 60_000;
 const MIN_SESSION_MS = CONFIG.sessions.minSessionMinutes * 60_000;
-const EVENTS_KEEP_DAYS = 7;
 
-const { FIREBASE_SERVICE_ACCOUNT, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY, NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId, NEXT_PUBLIC_FIREBASE_DATABASE_URL: databaseURL } = process.env;
-const account = FIREBASE_SERVICE_ACCOUNT
-  ? JSON.parse(FIREBASE_SERVICE_ACCOUNT)
-  : { projectId, clientEmail: FIREBASE_CLIENT_EMAIL, privateKey: FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n") };
+const { FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY, NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId, NEXT_PUBLIC_FIREBASE_DATABASE_URL: databaseURL } = process.env;
+const account = { projectId, clientEmail: FIREBASE_CLIENT_EMAIL, privateKey: FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n") };
 if (!account.clientEmail || !account.privateKey) throw new Error("Set the service account in .env.local first (see .env.local.example).");
 if (!databaseURL) throw new Error("Set NEXT_PUBLIC_FIREBASE_DATABASE_URL in .env.local.");
 
 const app = initializeApp({ credential: cert(account), databaseURL });
+const db = getFirestore(app);
 const rtdb = getDatabase(app);
-const db = dynamo();
-
-const updateSession = (id, fields) => {
-  const names = Object.keys(fields);
-  return db.send(new UpdateCommand({
-    TableName: TABLES.sessions,
-    Key: { id },
-    UpdateExpression: `SET ${names.map((_, i) => `#f${i} = :v${i}`).join(", ")}`,
-    ExpressionAttributeNames: Object.fromEntries(names.map((n, i) => [`#f${i}`, n])),
-    ExpressionAttributeValues: Object.fromEntries(names.map((n, i) => [`:v${i}`, fields[n]])),
-  }));
-};
 
 const iso = (ms) => new Date(ms).toISOString();
 const log = (...args) => console.log(new Date().toLocaleTimeString("en-IN", { hour12: false }), ...args);
 
+const SENSORS = SEATS.filter((s) => s.sensor).map((s) => ({ key: s.sensor, seatId: s.id }));
 const seats = new Map(SENSORS.map((s) => [s.key, { ...s, value: null, session: null, closeTimer: null, pendingEnd: null, queue: Promise.resolve() }]));
 
 async function openSession(seat, atMs, approximate = false) {
-  seat.session = { id: randomUUID(), seatId: seat.seatId, startedAt: iso(atMs), endedAt: null, breakStartedAt: null, breakMinutes: 0, breaks: 0, ...(approximate && { approximate: true }) };
-  await db.send(new PutCommand({ TableName: TABLES.sessions, Item: { ...seat.session, pk: PK } }));
-  log(`${seat.key} session opened ${seat.session.id}${approximate ? " (approximate start)" : ""}`);
+  const ref = db.collection("sessions").doc();
+  seat.session = { id: ref.id, seatId: seat.seatId, startedAt: iso(atMs), endedAt: null, breakStartedAt: null, breakMinutes: 0, breaks: 0, ...(approximate && { approximate: true }) };
+  await ref.set(seat.session);
+  log(`${seat.key} session opened ${ref.id}${approximate ? " (approximate start)" : ""}`);
 }
 
 async function checkIn(seat, atMs) {
-  const hold = (await db.send(new GetCommand({ TableName: TABLES.holds, Key: { seatId: seat.seatId } }))).Item;
-  if (!hold || hold.expiresAt <= iso(atMs)) return;
-  try {
-    await db.send(new TransactWriteCommand({
-      TransactItems: [
-        {
-          Update: {
-            TableName: TABLES.reservations,
-            Key: { id: hold.id },
-            UpdateExpression: "SET #s = :done, closedAt = :at, closeReason = :why",
-            ExpressionAttributeNames: { "#s": "status" },
-            ExpressionAttributeValues: { ":done": "completed", ":at": iso(atMs), ":why": "checked-in" },
-          },
-        },
-        { Delete: { TableName: TABLES.holds, Key: { seatId: seat.seatId }, ConditionExpression: "id = :id", ExpressionAttributeValues: { ":id": hold.id } } },
-      ],
-    }));
-  } catch (error) {
-    if (error?.name === "TransactionCanceledException") return;
-    throw error;
-  }
-  log(`${seat.key} kiosk reservation ${hold.id} checked in`);
+  const holdRef = db.doc(`holds/${seat.seatId}`);
+  const hold = await holdRef.get();
+  if (!hold.exists || hold.data().expiresAt <= iso(atMs)) return;
+  await db.batch()
+    .update(db.doc(`reservations/${hold.data().id}`), { status: "completed", closedAt: iso(atMs), closeReason: "checked-in" })
+    .delete(holdRef)
+    .commit();
+  log(`${seat.key} kiosk reservation ${hold.data().id} checked in`);
 }
 
 async function closeSession(seat, endMs, approximate = false) {
   const s = seat.session;
   if (!s) return;
   seat.session = null;
+  const ref = db.doc(`sessions/${s.id}`);
   if (endMs - Date.parse(s.startedAt) < MIN_SESSION_MS) {
-    await db.send(new DeleteCommand({ TableName: TABLES.sessions, Key: { id: s.id } }));
+    await ref.delete();
     log(`${seat.key} session ${s.id} dropped (shorter than ${MIN_SESSION_MS / 60_000} min)`);
     return;
   }
-  await updateSession(s.id, { endedAt: iso(endMs), breakStartedAt: null, ...(approximate && { approximate: true }) });
+  await ref.update({ endedAt: iso(endMs), breakStartedAt: null, ...(approximate && { approximate: true }) });
   log(`${seat.key} session ${s.id} closed, ${Math.round((endMs - Date.parse(s.startedAt)) / 60_000)} min`);
 }
 
@@ -88,7 +61,6 @@ function cancelPendingClose(seat) {
 }
 
 async function onChange(seat, from, to, atMs) {
-  await db.send(new PutCommand({ TableName: TABLES.events, Item: { id: randomUUID(), seatId: seat.seatId, sensor: seat.key, from, to, at: iso(atMs), ttl: ttlAfter(iso(atMs), EVENTS_KEEP_DAYS) } }));
   log(`${seat.key} ${from} -> ${to}`);
 
   if (to === SENSOR_VALUE.OCCUPIED) {
@@ -98,7 +70,7 @@ async function onChange(seat, from, to, atMs) {
     } else if (seat.session?.breakStartedAt) {
       const breakMinutes = seat.session.breakMinutes + Math.round((atMs - Date.parse(seat.session.breakStartedAt)) / 60_000);
       seat.session = { ...seat.session, breakStartedAt: null, breakMinutes };
-      await updateSession(seat.session.id, { breakStartedAt: null, breakMinutes });
+      await db.doc(`sessions/${seat.session.id}`).update({ breakStartedAt: null, breakMinutes });
     } else if (!seat.session) {
       await openSession(seat, atMs);
     }
@@ -109,7 +81,7 @@ async function onChange(seat, from, to, atMs) {
     if (seat.session && !seat.session.breakStartedAt) {
       const breaks = seat.session.breaks + 1;
       seat.session = { ...seat.session, breakStartedAt: iso(atMs), breaks };
-      await updateSession(seat.session.id, { breakStartedAt: iso(atMs), breaks });
+      await db.doc(`sessions/${seat.session.id}`).update({ breakStartedAt: iso(atMs), breaks });
     }
   }
 
@@ -133,9 +105,9 @@ function enqueue(seat, job) {
 }
 
 async function reconcile(seat, value, atMs) {
-  const docs = (await byTime(TABLES.sessions, "startedAt")).filter((d) => d.seatId === seat.seatId && d.endedAt == null).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-  for (const extra of docs.slice(0, -1)) await updateSession(extra.id, { endedAt: iso(atMs), approximate: true });
-  if (docs.length) delete docs.at(-1).pk;
+  const open = await db.collection("sessions").where("seatId", "==", seat.seatId).where("endedAt", "==", null).get();
+  const docs = open.docs.map((d) => d.data()).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  for (const extra of docs.slice(0, -1)) await db.doc(`sessions/${extra.id}`).update({ endedAt: iso(atMs), approximate: true });
   seat.session = docs.at(-1) ?? null;
 
   if (value === null) {
@@ -148,11 +120,11 @@ async function reconcile(seat, value, atMs) {
   else if (!inUse && seat.session) await closeSession(seat, seat.session.breakStartedAt ? Date.parse(seat.session.breakStartedAt) : atMs, true);
   else if (value === SENSOR_VALUE.BREAK && !seat.session.breakStartedAt) {
     seat.session = { ...seat.session, breakStartedAt: iso(atMs), breaks: seat.session.breaks + 1 };
-    await updateSession(seat.session.id, { breakStartedAt: seat.session.breakStartedAt, breaks: seat.session.breaks });
+    await db.doc(`sessions/${seat.session.id}`).update({ breakStartedAt: seat.session.breakStartedAt, breaks: seat.session.breaks });
   } else if (value === SENSOR_VALUE.OCCUPIED && seat.session?.breakStartedAt) {
     const breakMinutes = seat.session.breakMinutes + Math.round((atMs - Date.parse(seat.session.breakStartedAt)) / 60_000);
     seat.session = { ...seat.session, breakStartedAt: null, breakMinutes };
-    await updateSession(seat.session.id, { breakStartedAt: null, breakMinutes });
+    await db.doc(`sessions/${seat.session.id}`).update({ breakStartedAt: null, breakMinutes });
   }
   log(`${seat.key} (${seat.seatId}) is ${value ?? "missing"}, ${seat.session ? `session ${seat.session.id} open` : "no open session"}`);
 }

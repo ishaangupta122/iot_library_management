@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { CONFIG } from "@/config";
 import { ArrowRight, GraduationCap, LayoutDashboard, LibraryBig, MonitorSmartphone } from "lucide-react";
+import { CONFIG } from "@/config";
 
 export const metadata = { title: "SmartLib" };
 

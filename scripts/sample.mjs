@@ -1,62 +1,60 @@
-import { randomUUID } from "node:crypto";
-import { BatchWriteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
-import { byTime, dynamo, PK, readAll, TABLES } from "../src/lib/aws.js";
-import { reservationHistory, sessionHistory } from "../src/lib/demo.js";
+import { cert, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { sessionHistory } from "../src/lib/demo.js";
 import { DEFAULT_HOURS } from "../src/config.js";
 import { addDays, dateKeyOf } from "../src/lib/utils.js";
 
 const DAYS = 21;
 const remove = process.argv.includes("--remove");
-const TIME_FIELD = { sessions: "startedAt", reservations: "createdAt" };
+
+const { FIREBASE_CLIENT_EMAIL: clientEmail, FIREBASE_PRIVATE_KEY, NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId } = process.env;
+if (!clientEmail || !FIREBASE_PRIVATE_KEY) throw new Error("Set the service account in .env.local first.");
+const db = getFirestore(initializeApp({ credential: cert({ projectId, clientEmail, privateKey: FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n") }) }));
+
+const COLLECTIONS = ["sessions", "reservations"];
+const GENERATED = ["sessions"];
 const dayOf = (iso) => dateKeyOf(Date.parse(iso));
 
-async function writeInBatches(table, requests) {
-  for (let i = 0; i < requests.length; i += 25) {
-    let RequestItems = { [table]: requests.slice(i, i + 25) };
-    while (Object.keys(RequestItems).length) {
-      RequestItems = (await dynamo().send(new BatchWriteCommand({ RequestItems }))).UnprocessedItems ?? {};
-    }
+async function commitInBatches(items, write) {
+  for (let i = 0; i < items.length; i += 400) {
+    const batch = db.batch();
+    items.slice(i, i + 400).forEach((item) => write(batch, item));
+    await batch.commit();
   }
 }
 
-const all = Object.fromEntries(await Promise.all(Object.entries(TIME_FIELD).map(async ([c, f]) => [c, await byTime(TABLES[c], f)])));
+const existing = Object.fromEntries(await Promise.all(COLLECTIONS.map(async (c) => [c, await db.collection(c).where("sample", "==", true).get()])));
 
 if (remove) {
-  for (const c of Object.keys(TIME_FIELD)) {
-    const sample = all[c].filter((r) => r.sample);
-    await writeInBatches(TABLES[c], sample.map((r) => ({ DeleteRequest: { Key: { id: r.id } } })));
-    console.log(`Removed ${sample.length} sample ${c}.`);
+  for (const c of COLLECTIONS) {
+    await commitInBatches(existing[c].docs, (batch, doc) => batch.delete(doc.ref));
+    console.log(`Removed ${existing[c].size} sample ${c}.`);
   }
   process.exit(0);
 }
 
-if (Object.values(all).some((list) => list.some((r) => r.sample))) {
+if (!existing.sessions.empty) {
   console.log(`Sample data already exists. Run "npm run sample:remove" first.`);
   process.exit(1);
 }
 
-const [settings, people] = await Promise.all([
-  dynamo().send(new GetCommand({ TableName: TABLES.settings, Key: { id: "settings" } })),
-  readAll({ TableName: TABLES.students }, "scan"),
-]);
-const saved = settings.Item?.operatingHours;
-const hours = Array.isArray(saved) && saved.length === 7 ? saved : DEFAULT_HOURS;
-
 const now = Date.now();
-const options = { nowMs: now, days: DAYS, hours, includeToday: false };
+const since = `${addDays(dateKeyOf(now), -DAYS)}T00:00:00`;
+const options = { nowMs: now, days: DAYS, hours: DEFAULT_HOURS, includeToday: true };
 const generated = {
   sessions: sessionHistory({ ...options, seed: now % 100000 }),
-  reservations: reservationHistory({ ...options, seed: (now + 7) % 100000, ...(people.length && { people }) }),
 };
 
-const realDays = new Set(Object.entries(TIME_FIELD).flatMap(([c, field]) => all[c].map((r) => dayOf(r[field]))));
-const from = addDays(dateKeyOf(now), -(DAYS - 1));
-const to = addDays(dateKeyOf(now), -1);
-for (const [c, field] of Object.entries(TIME_FIELD)) {
-  const items = generated[c].filter((item) => !realDays.has(dayOf(item[field])));
-  await writeInBatches(TABLES[c], items.map((item) => ({ PutRequest: { Item: { ...item, id: randomUUID(), pk: PK, sample: true } } })));
-  console.log(`Added ${items.length} sample ${c} from ${from} to ${to}.`);
+for (const c of GENERATED) {
+  const realField = "startedAt";
+  const real = await db.collection(c).where(realField, ">=", since).get();
+  const realDays = new Set(real.docs.map((d) => dayOf(d.data()[realField])));
+  const items = generated[c].filter((item) => !realDays.has(dayOf(item[realField])));
+  await commitInBatches(items, (batch, item) => {
+    const ref = db.collection(c).doc();
+    batch.set(ref, { id: ref.id, ...item, sample: true });
+  });
+  const skipped = realDays.size ? ` (skipped ${realDays.size} day(s) with real data)` : "";
+  console.log(`Added ${items.length} sample ${c} from ${addDays(dateKeyOf(now), -(DAYS - 1))} to ${dateKeyOf(now)}${skipped}.`);
 }
-const skipped = [...realDays].filter((d) => d >= from && d <= to).length;
-console.log(`Opening hours: ${saved ? "saved" : "defaults"}. Students: ${people.length ? "uploaded list" : "demo names"}. Skipped ${skipped} day(s) with real data, and today.`);
 console.log(`Remove them any time with: npm run sample:remove`);
