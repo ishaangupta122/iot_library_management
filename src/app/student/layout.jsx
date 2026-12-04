@@ -1,4 +1,4 @@
-import { StudentShell } from "@/app/student/_components/StudentShell";
+import { StudentShell } from "@/app/student/StudentShell";
 
 export const metadata = { title: "Student Dashboard · SmartLib" };
 

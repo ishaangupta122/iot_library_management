@@ -1,20 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card } from "@/components/ui/Card";
-import { CONFIRMATION_MS, KioskConfirmation } from "@/app/kiosk/_components/KioskConfirmation";
-import { KioskReserveModal } from "@/app/kiosk/_components/KioskReserveModal";
-import { KioskMessage, KioskSkeleton } from "@/app/kiosk/_components/KioskStates";
-import { SeatTile } from "@/components/seats/SeatTile";
+import { Card } from "@/components/ui";
+import { CONFIRMATION_MS, KioskConfirmation, KioskMessage, KioskReserveModal, KioskSkeleton } from "@/app/kiosk/KioskParts";
+import { SeatLegend, SeatTile } from "@/components/seats";
 import { useLibrary } from "@/context/LibraryContext";
 import { CONFIG } from "@/config";
 import { formatDuration } from "@/lib/utils";
-import { SeatLegend } from "@/components/seats/SeatLegend";
 
 const MODAL_IDLE_MS = 45_000;
 
 export default function KioskApp() {
-  const { library, publicSeatViews: seatViews, floors, publicSeatCounts: seatCounts, setClockRunning, feedStatus, retryFeed, libraryOpen, libraryHoursText } = useLibrary();
+  const { libraryName, seatViews, floors, seatCounts, setClockRunning, feedStatus, retryFeed, libraryOpen, libraryHoursText } = useLibrary();
   const ready = feedStatus === "ready";
   const closed = ready && !libraryOpen;
   const [selectedId, setSelectedId] = useState(null);
@@ -80,7 +77,7 @@ export default function KioskApp() {
             </div>}
         </>
       </main>
-      <footer className="shrink-0 px-6 pb-5 text-center text-sm text-muted">{library.name} · SmartLib</footer>
+      <footer className="shrink-0 px-6 pb-5 text-center text-sm text-muted">{libraryName} · SmartLib</footer>
 
       {done && <KioskConfirmation reservation={done} onClose={() => setDone(null)} />}
       <KioskReserveModal key={selectedId} seatId={selectedId} onClose={() => setSelectedId(null)} onReserved={(reservation) => { setSelectedId(null); setDone(reservation); }} />

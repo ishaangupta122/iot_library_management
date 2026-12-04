@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Eye, EyeOff, LibraryBig, MailCheck } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { Field, Input } from "@/components/ui/Form";
-import { DEMO_CREDENTIALS, useAuth } from "@/context/AuthContext";
+import { Button, Field, Input } from "@/components/ui";
+import { DEMO_ADMIN } from "@/config";
+import { useAuth } from "@/context/AuthContext";
 
 function GoogleMark() {
   return (
@@ -67,7 +67,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-7">
         {mode === "signin" && (
           <>
-            <Button variant="secondary" className="w-full justify-center" onClick={() => run(signInWithGoogle)} disabled={busy}>
+            <Button variant="secondary" className="w-full justify-center" onClick={() => run(signInWithGoogle)} disabled={busy || isDemo} title={isDemo ? "Not available in demo mode" : undefined}>
               <GoogleMark /> Continue with Google
             </Button>
             <div className="my-5 flex items-center gap-3 text-xs text-muted" aria-hidden="true">
@@ -110,7 +110,7 @@ export default function LoginPage() {
             <MailCheck size={40} aria-hidden="true" className="mx-auto text-ok-700" />
             <h2 className="mt-3 font-display text-xl font-medium">Check your email</h2>
             <p className="mt-2 text-sm text-muted">
-              {isDemo ? "Demo mode: no email is sent. With Firebase connected," : "If an account exists for"} <strong className="text-ink">{email.trim()}</strong>{isDemo ? " would receive a link to set a new password." : ", we've sent a link to set a new password."}
+              {isDemo ? "Demo mode: no email is sent." : <>If an account exists for <strong className="text-ink">{email.trim()}</strong>, we've sent a link to set a new password.</>}
             </p>
             <Button className="mt-5 w-full justify-center" onClick={() => { setMode("signin"); setPassword(""); }}>Back to sign in</Button>
           </div>
@@ -119,7 +119,7 @@ export default function LoginPage() {
 
       {isDemo && (
         <p className="mt-5 max-w-sm rounded-lg border border-warn-100 bg-warn-50 px-4 py-3 text-center text-[13px] leading-relaxed text-warn-700">
-          Demo mode: Firebase isn't connected yet. Sign in with <strong>{DEMO_CREDENTIALS.email}</strong> and password <strong>{DEMO_CREDENTIALS.password}</strong>, or use Google to continue as the demo admin.
+          Demo mode · <strong>{DEMO_ADMIN.email}</strong> / <strong>{DEMO_ADMIN.password}</strong>
         </p>
       )}
     </main>

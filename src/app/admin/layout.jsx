@@ -1,5 +1,4 @@
-import { AdminGuard } from "@/app/admin/_components/AdminGuard";
-import { AdminShell } from "@/app/admin/_components/AdminShell";
+import { AdminGuard, AdminShell } from "@/app/admin/AdminShell";
 
 export const metadata = { title: "Admin Dashboard · SmartLib" };
 

@@ -1,31 +1,60 @@
 "use client";
 
-import { useMemo } from "react";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { Card } from "@/components/ui/Card";
-import { SeatStatCard } from "@/components/seats/SeatStatCard";
-import { FilterSelect, SearchInput } from "@/components/ui/SearchInput";
-import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { Suspense, useEffect, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { CalendarClock } from "lucide-react";
+import { Card, EmptyState, FilterSelect, PageHeader, SearchInput, Segmented, StatCard, StatusBadge } from "@/components/ui";
+import { DataTable } from "@/components/DataTable";
 import { useLibrary } from "@/context/LibraryContext";
-import { formatDateTime } from "@/lib/utils";
-import { usePersistentState } from "@/lib/usePersistentState";
+import { dateKeyOf, DAY, dayStartMs, formatDateTime } from "@/lib/utils";
+import { usePersistentState } from "@/lib/hooks";
+
+const PERIODS = [
+  { value: "today", label: "Today", days: 1, suffix: "today" },
+  { value: "7d", label: "7 days", days: 7, suffix: "in the last 7 days" },
+  { value: "30d", label: "30 days", days: 30, suffix: "in the last 30 days" },
+];
 
 export default function ReservationsPage() {
-  const { reservationViews } = useLibrary();
+  return (
+    <Suspense>
+      <Reservations />
+    </Suspense>
+  );
+}
+
+function Reservations() {
+  const { nowMs, reservationViews } = useLibrary();
+  const [period, setPeriod] = usePersistentState("reservations:period", "30d", (v) => PERIODS.some((p) => p.value === v));
+  const { days, suffix } = PERIODS.find((p) => p.value === period);
+  const minute = Math.floor(nowMs / 60_000);
   const [search, setSearch] = usePersistentState("reservations:search", "", (v) => typeof v === "string");
   const [status, setStatus] = usePersistentState("reservations:status", "all", (v) => ["all", "active", "completed", "expired"].includes(v));
 
-  const inRange = useMemo(() => reservationViews.filter((r) => r.status !== "cancelled"), [reservationViews]);
+  const router = useRouter();
+  const opened = useSearchParams().get("q");
+  useEffect(() => {
+    if (!opened) return;
+    setSearch(opened);
+    setStatus("all");
+    setPeriod("30d");
+    router.replace("/admin/reservations", { scroll: false });
+  }, [opened, setSearch, setStatus, setPeriod, router]);
+
+  const all = useMemo(() => {
+    const nowMin = minute * 60_000;
+    const from = new Date(days === 1 ? dayStartMs(dateKeyOf(nowMin)) : nowMin - days * DAY).toISOString();
+    return reservationViews.filter((r) => r.status !== "cancelled" && r.createdAt >= from);
+  }, [reservationViews, days, minute]);
   const counts = useMemo(() => {
     const c = { active: 0, completed: 0, expired: 0 };
-    inRange.forEach((r) => (c[r.status] += 1));
+    all.forEach((r) => (c[r.status] += 1));
     return c;
-  }, [inRange]);
+  }, [all]);
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return inRange.filter((r) => (status === "all" || r.status === status) && (!q || [r.id, r.seat?.number, r.studentName, r.studentId].some((v) => v?.toLowerCase().includes(q))));
-  }, [inRange, search, status]);
+    return all.filter((r) => (status === "all" || r.status === status) && (!q || [r.id, r.seat?.number, r.studentName, r.studentId].some((v) => v?.toLowerCase().includes(q))));
+  }, [all, search, status]);
 
   const columns = [
     { key: "id", header: "Reservation", sortable: true, render: (r) => <span className="font-semibold">{r.id}</span> },
@@ -35,14 +64,16 @@ export default function ReservationsPage() {
     { key: "status", header: "Status", sortable: true, render: (r) => <StatusBadge status={r.status} /> },
   ];
 
+  const header = <PageHeader title="Reservations" description="Short seat holds, not proof of occupancy." actions={<Segmented label="Period" value={period} onChange={setPeriod} options={PERIODS} />} />;
+
   return (
     <>
-      <PageHeader title="Reservations" description="Short seat holds, not proof of occupancy." />
+      {header}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <SeatStatCard label="Total reservations" value={inRange.length} total={inRange.length} suffix="holds" tone="neutral" />
-        <SeatStatCard label="Active" value={counts.active} total={inRange.length} tone="warn" />
-        <SeatStatCard label="Completed" value={counts.completed} total={inRange.length} tone="ok" />
-        <SeatStatCard label="Expired" value={counts.expired} total={inRange.length} tone="brand" />
+        <StatCard label="Total reservations" value={all.length} suffix={suffix} />
+        <StatCard label="Active" value={counts.active} total={all.length} tone="warn" />
+        <StatCard label="Completed" value={counts.completed} total={all.length} tone="ok" />
+        <StatCard label="Expired" value={counts.expired} total={all.length} tone="brand" />
       </div>
 
       <Card className="mt-6">
@@ -50,7 +81,11 @@ export default function ReservationsPage() {
           <SearchInput value={search} onChange={setSearch} placeholder="Search ID, seat or student" label="Search reservations" className="sm:min-w-56 sm:flex-1" />
           <FilterSelect label="Filter by status" value={status} onChange={setStatus} allLabel="All statuses" options={["active", "completed", "expired"].map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
         </div>
-        <DataTable caption="Reservations" columns={columns} rows={rows} initialSort={{ key: "createdAt", dir: "desc" }} />
+        {all.length === 0 ? (
+          <EmptyState icon={CalendarClock} title="No reservations in this period" description="Reservations made at the kiosk appear here." />
+        ) : (
+          <DataTable caption="Reservations" columns={columns} rows={rows} initialSort={{ key: "createdAt", dir: "desc" }} />
+        )}
       </Card>
     </>
   );

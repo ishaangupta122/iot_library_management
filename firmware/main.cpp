@@ -3,11 +3,12 @@
 #include <addons/TokenHelper.h>
 #include <addons/RTDBHelper.h>
 
-#include "secrets.h"
-
-// ======================================
-// SENSOR CONFIGURATION
-// ======================================
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+#define API_KEY ""
+#define DATABASE_URL ""
+#define USER_EMAIL ""
+#define USER_PASSWORD ""
 
 constexpr uint8_t SENSOR_COUNT = 3;
 
@@ -23,10 +24,6 @@ const char* irPaths[SENSOR_COUNT] = {
 
 constexpr uint8_t IR_ACTIVE_LEVEL = LOW;
 
-// ======================================
-// TIMING
-// ======================================
-
 constexpr uint32_t IR_DEBOUNCE_MS = 3000;
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 50;
 constexpr uint32_t BUTTON_HOLD_MS = 3000;
@@ -34,31 +31,16 @@ constexpr uint32_t OVERRIDE_MS = 60000;
 constexpr uint32_t WIFI_RETRY_MS = 5000;
 constexpr uint32_t WRITE_GAP_MS = 250;
 
-// ======================================
-// FIREBASE OBJECTS
-// ======================================
-
 FirebaseData fbdo;
 FirebaseAuth auth;
 FirebaseConfig config;
 
 bool firebaseConfigured = false;
 
-// ======================================
-// SENSOR VARIABLES
-// ======================================
-
 int rawSensor[SENSOR_COUNT] = {-1, -1, -1};
 int stableSensor[SENSOR_COUNT] = {-1, -1, -1};
 
 uint32_t sensorChangedAt[SENSOR_COUNT] = {0, 0, 0};
-
-// ======================================
-// BUTTON VARIABLES
-// EXTERNAL PULL-DOWN LOGIC
-// LOW  = RELEASED
-// HIGH = PRESSED
-// ======================================
 
 bool lastButtonReading[SENSOR_COUNT] = {LOW, LOW, LOW};
 bool buttonState[SENSOR_COUNT] = {LOW, LOW, LOW};
@@ -68,17 +50,9 @@ uint32_t buttonPressedAt[SENSOR_COUNT] = {0, 0, 0};
 
 bool buttonTriggered[SENSOR_COUNT] = {false, false, false};
 
-// ======================================
-// OVERRIDE VARIABLES
-// ======================================
-
 bool overrideActive[SENSOR_COUNT] = {false, false, false};
 
 uint32_t overrideStartedAt[SENSOR_COUNT] = {0, 0, 0};
-
-// ======================================
-// FIREBASE UPLOAD VARIABLES
-// ======================================
 
 int desiredValue[SENSOR_COUNT] = {-1, -1, -1};
 int sentValue[SENSOR_COUNT] = {-99, -99, -99};
@@ -87,10 +61,6 @@ uint32_t lastWiFiAttemptAt = 0;
 uint32_t lastWriteAt = 0;
 
 uint8_t nextSensorToWrite = 0;
-
-// ======================================
-// WIFI CONNECTION
-// ======================================
 
 void beginWiFi() {
 
@@ -121,10 +91,6 @@ void beginWiFi() {
   }
 }
 
-// ======================================
-// FIREBASE INITIALIZATION
-// ======================================
-
 void configureFirebaseAndSignIn() {
 
   if (firebaseConfigured ||
@@ -149,11 +115,6 @@ void configureFirebaseAndSignIn() {
   Serial.println("Firebase initialized");
 }
 
-// ======================================
-// BUTTON DETECTION
-// PULL-DOWN: HIGH = PRESSED
-// ======================================
-
 void updateButtons() {
 
   uint32_t now = millis();
@@ -162,22 +123,16 @@ void updateButtons() {
 
     bool reading = digitalRead(buttonPins[i]);
 
-    // Detect raw button changes
-
     if (reading != lastButtonReading[i]) {
 
       lastButtonReading[i] = reading;
       buttonChangedAt[i] = now;
     }
 
-    // Button debounce
-
     if (now - buttonChangedAt[i] >= BUTTON_DEBOUNCE_MS &&
         reading != buttonState[i]) {
 
       buttonState[i] = reading;
-
-      // Button PRESSED = HIGH
 
       if (buttonState[i] == HIGH) {
 
@@ -187,15 +142,11 @@ void updateButtons() {
         Serial.printf("Button %u pressed\n", i + 1);
       }
 
-      // Button RELEASED = LOW
-
       else {
 
         Serial.printf("Button %u released\n", i + 1);
       }
     }
-
-    // Activate after continuous 3-second HIGH
 
     if (buttonState[i] == HIGH &&
         !buttonTriggered[i] &&
@@ -216,10 +167,6 @@ void updateButtons() {
   }
 }
 
-// ======================================
-// IR SENSOR DETECTION
-// ======================================
-
 void updateSensors() {
 
   uint32_t now = millis();
@@ -235,8 +182,6 @@ void updateSensors() {
       sensorChangedAt[i] = now;
     }
 
-    // Three-second stability debounce
-
     if (rawSensor[i] != stableSensor[i] &&
         now - sensorChangedAt[i] >= IR_DEBOUNCE_MS) {
 
@@ -248,8 +193,6 @@ void updateSensors() {
         stableSensor[i]
       );
     }
-
-    // Override expiration
 
     if (overrideActive[i]) {
 
@@ -279,17 +222,11 @@ void updateSensors() {
       }
     }
 
-    // Normal IR operation
-
     if (stableSensor[i] >= 0) {
       desiredValue[i] = stableSensor[i];
     }
   }
 }
-
-// ======================================
-// FIREBASE UPLOAD
-// ======================================
 
 void uploadPendingValue() {
 
@@ -342,10 +279,6 @@ void uploadPendingValue() {
   }
 }
 
-// ======================================
-// SETUP
-// ======================================
-
 void setup() {
 
   Serial.begin(115200);
@@ -355,7 +288,6 @@ void setup() {
 
     pinMode(irPins[i], INPUT);
 
-    // External pull-down resistor is being used
     pinMode(buttonPins[i], INPUT);
   }
 
@@ -371,10 +303,6 @@ void setup() {
   Serial.println("Override: 60 seconds");
   Serial.println("================================");
 }
-
-// ======================================
-// MAIN LOOP
-// ======================================
 
 void loop() {
 

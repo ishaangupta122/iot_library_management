@@ -1,7 +1,7 @@
 import { cert, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { reservationHistory, sessionHistory } from "../src/lib/demoData.js";
-import { operatingHours } from "../src/mockData.js";
+import { sessionHistory } from "../src/lib/demo.js";
+import { DEFAULT_HOURS } from "../src/config.js";
 import { addDays, dateKeyOf } from "../src/lib/utils.js";
 
 const DAYS = 21;
@@ -12,6 +12,7 @@ if (!clientEmail || !FIREBASE_PRIVATE_KEY) throw new Error("Set the service acco
 const db = getFirestore(initializeApp({ credential: cert({ projectId, clientEmail, privateKey: FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n") }) }));
 
 const COLLECTIONS = ["sessions", "reservations"];
+const GENERATED = ["sessions"];
 const dayOf = (iso) => dateKeyOf(Date.parse(iso));
 
 async function commitInBatches(items, write) {
@@ -32,21 +33,20 @@ if (remove) {
   process.exit(0);
 }
 
-if (COLLECTIONS.some((c) => !existing[c].empty)) {
+if (!existing.sessions.empty) {
   console.log(`Sample data already exists. Run "npm run sample:remove" first.`);
   process.exit(1);
 }
 
 const now = Date.now();
 const since = `${addDays(dateKeyOf(now), -DAYS)}T00:00:00`;
-const options = { nowMs: now, days: DAYS, hours: operatingHours, includeToday: true };
+const options = { nowMs: now, days: DAYS, hours: DEFAULT_HOURS, includeToday: true };
 const generated = {
   sessions: sessionHistory({ ...options, seed: now % 100000 }),
-  reservations: reservationHistory({ ...options, seed: (now + 7) % 100000 }),
 };
 
-for (const c of COLLECTIONS) {
-  const realField = c === "sessions" ? "startedAt" : "createdAt";
+for (const c of GENERATED) {
+  const realField = "startedAt";
   const real = await db.collection(c).where(realField, ">=", since).get();
   const realDays = new Set(real.docs.map((d) => dayOf(d.data()[realField])));
   const items = generated[c].filter((item) => !realDays.has(dayOf(item[realField])));

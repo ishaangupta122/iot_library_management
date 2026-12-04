@@ -1,13 +1,12 @@
-import { ApiError, json, readBody, route, withTimeout } from "@/lib/server/api";
-import { adminDb, adminRtdb } from "@/lib/server/firebaseAdmin";
-import { parseSensorValue, sensorForSeat, SENSOR_VALUE } from "@/lib/sensorMap";
+import { adminDb, adminRtdb, ApiError, json, readBody, route, withTimeout } from "@/lib/server";
+import { parseSensorValue, SENSOR_VALUE, sensorOf } from "@/lib/seats";
 
 export const POST = route(async (request) => {
   const { seatId } = await readBody(request);
-  const sensor = typeof seatId === "string" ? sensorForSeat(seatId) : null;
+  const sensor = typeof seatId === "string" ? sensorOf(seatId) : null;
   if (!sensor) throw new ApiError(400, "Unknown seat.");
 
-  const value = parseSensorValue((await adminRtdb().ref(`sensors/${sensor.key}`).get()).val());
+  const value = parseSensorValue((await adminRtdb().ref(`sensors/${sensor}`).get()).val());
   if (value !== SENSOR_VALUE.OCCUPIED) return json({ ok: true, checkedIn: false });
 
   const db = adminDb();

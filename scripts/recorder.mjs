@@ -1,16 +1,14 @@
 import { cert, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { getDatabase } from "firebase-admin/database";
-import { parseSensorValue, SENSORS, SENSOR_VALUE } from "../src/lib/sensorMap.js";
-import { CONFIG } from "../src/config.js";
+import { parseSensorValue, SENSOR_VALUE } from "../src/lib/seats.js";
+import { CONFIG, SEATS } from "../src/config.js";
 
 const GRACE_MS = CONFIG.sessions.graceMinutes * 60_000;
 const MIN_SESSION_MS = CONFIG.sessions.minSessionMinutes * 60_000;
 
-const { FIREBASE_SERVICE_ACCOUNT, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY, NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId, NEXT_PUBLIC_FIREBASE_DATABASE_URL: databaseURL } = process.env;
-const account = FIREBASE_SERVICE_ACCOUNT
-  ? JSON.parse(FIREBASE_SERVICE_ACCOUNT)
-  : { projectId, clientEmail: FIREBASE_CLIENT_EMAIL, privateKey: FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n") };
+const { FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY, NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId, NEXT_PUBLIC_FIREBASE_DATABASE_URL: databaseURL } = process.env;
+const account = { projectId, clientEmail: FIREBASE_CLIENT_EMAIL, privateKey: FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n") };
 if (!account.clientEmail || !account.privateKey) throw new Error("Set the service account in .env.local first (see .env.local.example).");
 if (!databaseURL) throw new Error("Set NEXT_PUBLIC_FIREBASE_DATABASE_URL in .env.local.");
 
@@ -21,6 +19,7 @@ const rtdb = getDatabase(app);
 const iso = (ms) => new Date(ms).toISOString();
 const log = (...args) => console.log(new Date().toLocaleTimeString("en-IN", { hour12: false }), ...args);
 
+const SENSORS = SEATS.filter((s) => s.sensor).map((s) => ({ key: s.sensor, seatId: s.id }));
 const seats = new Map(SENSORS.map((s) => [s.key, { ...s, value: null, session: null, closeTimer: null, pendingEnd: null, queue: Promise.resolve() }]));
 
 async function openSession(seat, atMs, approximate = false) {
@@ -62,7 +61,6 @@ function cancelPendingClose(seat) {
 }
 
 async function onChange(seat, from, to, atMs) {
-  await db.collection("events").add({ seatId: seat.seatId, sensor: seat.key, from, to, at: iso(atMs) });
   log(`${seat.key} ${from} -> ${to}`);
 
   if (to === SENSOR_VALUE.OCCUPIED) {

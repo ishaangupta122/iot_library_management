@@ -1,20 +1,16 @@
-import { ApiError, json, readBody, route, withTimeout } from "@/lib/server/api";
-import { dateKeyOf, MIN, normalizeRoll } from "@/lib/utils";
-import { libraryStatus, openWindow } from "@/lib/hours";
-import { operatingHours as defaultHours } from "@/mockData";
-import { CONFIG } from "@/config";
-import { adminDb, adminRtdb } from "@/lib/server/firebaseAdmin";
-import { parseSensorValue, sensorForSeat, SENSOR_VALUE } from "@/lib/sensorMap";
+import { adminDb, adminRtdb, ApiError, json, readBody, route, withTimeout } from "@/lib/server";
+import { dateKeyOf, formatTime, libraryStatus, MIN, normalizeRoll, openWindow, savedHours } from "@/lib/utils";
+import { CONFIG, DEFAULT_HOURS } from "@/config";
+import { parseSensorValue, SENSOR_VALUE, sensorOf } from "@/lib/seats";
 
 export const POST = route(async (request) => {
   const { seatId, roll: scanned } = await readBody(request);
   const roll = normalizeRoll(scanned);
   if (typeof seatId !== "string" || !/^[\w-]{1,40}$/.test(seatId) || !roll) throw new ApiError(400, "We couldn't read that card. Please try again.");
 
-  const sensor = sensorForSeat(seatId);
+  const sensor = sensorOf(seatId);
   if (!sensor) throw new ApiError(404, "This seat isn't available for reservation.");
-  const value = parseSensorValue((await adminRtdb().ref(`sensors/${sensor.key}`).get()).val());
-  if (value === null) throw new ApiError(409, "This seat's sensor isn't reporting, so it can't be reserved right now.");
+  const value = parseSensorValue((await adminRtdb().ref(`sensors/${sensor}`).get()).val());
   if (value === SENSOR_VALUE.OCCUPIED) throw new ApiError(409, "Someone is already sitting here. Please choose another seat.");
   if (value === SENSOR_VALUE.BREAK) throw new ApiError(409, "This seat is held for a student on a break. Please choose another.");
 
@@ -23,7 +19,7 @@ export const POST = route(async (request) => {
   const now = new Date(nowMs).toISOString();
 
   const saved = (await withTimeout(db.doc("config/settings").get())).data()?.operatingHours;
-  const hours = Array.isArray(saved) && saved.length === 7 ? saved : defaultHours;
+  const hours = savedHours(saved) ?? DEFAULT_HOURS;
   const status = libraryStatus(hours, nowMs);
   if (!status.open) throw new ApiError(409, `The library is closed. ${status.text.replace(/^Closed · o/, "O")}.`);
   const today = openWindow(hours, dateKeyOf(nowMs));
@@ -41,8 +37,8 @@ export const POST = route(async (request) => {
     if (hold.exists && hold.data().expiresAt > now) throw new ApiError(409, "This seat was just reserved. Please choose another.");
 
     const active = mine.docs.filter((d) => d.data().expiresAt > now);
-    if (active.length >= CONFIG.reservation.maxActivePerStudent) {
-      const until = new Date(active[0].data().expiresAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+    if (active.length) {
+      const until = formatTime(active[0].data().expiresAt);
       throw new ApiError(409, `You already hold a seat until ${until}. Please use it or wait for it to expire.`);
     }
 

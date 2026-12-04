@@ -12,11 +12,6 @@ const config = {
 
 export const isFirebaseConfigured = Object.values(config).every(Boolean);
 
-export const ADMIN_EMAILS = (process.env.NEXT_PUBLIC_ADMIN_EMAILS ?? "")
-  .split(",")
-  .map((email) => email.trim().toLowerCase())
-  .filter(Boolean);
-
 const firebaseApp = () => (getApps().length ? getApp() : initializeApp(config));
 
 export function getFirebaseAuth() {
@@ -43,4 +38,21 @@ export function getDb() {
     db = getFirestore(app);
   }
   return db;
+}
+
+export async function adminFetch(url, body, contentType = "application/json") {
+  const token = await getFirebaseAuth()?.currentUser?.getIdToken();
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": contentType, ...(token && { authorization: `Bearer ${token}` }) },
+      body: contentType === "application/json" ? JSON.stringify(body ?? {}) : body,
+    });
+  } catch {
+    throw new Error("Can't reach the server. Please try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
+  return data;
 }

@@ -1,22 +1,14 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import {
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  sendPasswordResetEmail,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-} from "firebase/auth";
-import { CONFIG } from "@/config";
-import { ADMIN_EMAILS, getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
-import { DAY } from "@/lib/utils";
+import { GoogleAuthProvider, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { CONFIG, DEMO_ADMIN } from "@/config";
+import { getFirebaseAuth, useLiveData } from "@/lib/firebase";
+import { DAY, isAdminEmail } from "@/lib/utils";
 
 const AuthContext = createContext(null);
 
-export const DEMO_CREDENTIALS = { email: "admin@smartlib.demo", password: "admin123" };
-const DEMO_USER = { email: DEMO_CREDENTIALS.email, name: "Priya Nair" };
+const DEMO_USER = { email: DEMO_ADMIN.email, name: DEMO_ADMIN.name };
 const DEMO_KEY = "smartlib-demo-admin";
 
 const MESSAGES = {
@@ -30,7 +22,6 @@ const MESSAGES = {
   "auth/popup-blocked": "The sign-in popup was blocked. Allow popups and try again.",
 };
 const friendly = (error) => MESSAGES[error?.code] ?? "Something went wrong. Please try again.";
-const isAdmin = (email) => ADMIN_EMAILS.includes((email ?? "").toLowerCase());
 
 const toUser = (u) => ({ email: u.email, name: u.displayName || u.email.split("@")[0], photo: u.photoURL || null });
 
@@ -40,7 +31,7 @@ export function AuthProvider({ children }) {
   const expiresAt = useRef(null);
 
   useEffect(() => {
-    if (!isFirebaseConfigured) {
+    if (!useLiveData) {
       try {
         if (sessionStorage.getItem(DEMO_KEY)) setUser(DEMO_USER);
       } catch {}
@@ -49,7 +40,7 @@ export function AuthProvider({ children }) {
     }
     const auth = getFirebaseAuth();
     const stop = onAuthStateChanged(auth, async (u) => {
-      if (!u || !isAdmin(u.email)) {
+      if (!u || !isAdminEmail(u.email)) {
         expiresAt.current = null;
         setUser(null);
         setReady(true);
@@ -74,14 +65,14 @@ export function AuthProvider({ children }) {
   }, []);
 
   const admit = useCallback(async (credential) => {
-    if (isAdmin(credential.user.email)) return { ok: true };
+    if (isAdminEmail(credential.user.email)) return { ok: true };
     await firebaseSignOut(getFirebaseAuth());
     return { ok: false, error: "This account does not have admin access." };
   }, []);
 
   const signInWithEmail = useCallback(async (email, password) => {
-    if (!isFirebaseConfigured) {
-      if (email.trim().toLowerCase() !== DEMO_CREDENTIALS.email || password !== DEMO_CREDENTIALS.password) return { ok: false, error: "Incorrect email or password." };
+    if (!useLiveData) {
+      if (email.trim().toLowerCase() !== DEMO_ADMIN.email.toLowerCase() || password !== DEMO_ADMIN.password) return { ok: false, error: "Incorrect email or password." };
       try { sessionStorage.setItem(DEMO_KEY, "1"); } catch {}
       setUser(DEMO_USER);
       return { ok: true };
@@ -94,11 +85,7 @@ export function AuthProvider({ children }) {
   }, [admit]);
 
   const signInWithGoogle = useCallback(async () => {
-    if (!isFirebaseConfigured) {
-      try { sessionStorage.setItem(DEMO_KEY, "1"); } catch {}
-      setUser(DEMO_USER);
-      return { ok: true };
-    }
+    if (!useLiveData) return { ok: false, error: "Google sign-in isn't available in demo mode." };
     try {
       return await admit(await signInWithPopup(getFirebaseAuth(), new GoogleAuthProvider()));
     } catch (error) {
@@ -107,7 +94,7 @@ export function AuthProvider({ children }) {
   }, [admit]);
 
   const resetPassword = useCallback(async (email) => {
-    if (!isFirebaseConfigured) return { ok: true, demo: true };
+    if (!useLiveData) return { ok: true, demo: true };
     try {
       await sendPasswordResetEmail(getFirebaseAuth(), email.trim());
       return { ok: true };
@@ -118,7 +105,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    if (isFirebaseConfigured) await firebaseSignOut(getFirebaseAuth());
+    if (useLiveData) await firebaseSignOut(getFirebaseAuth());
     else {
       try { sessionStorage.removeItem(DEMO_KEY); } catch {}
     }
@@ -126,7 +113,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, ready, isDemo: !isFirebaseConfigured, signInWithEmail, signInWithGoogle, resetPassword, signOut }),
+    () => ({ user, ready, isDemo: !useLiveData, signInWithEmail, signInWithGoogle, resetPassword, signOut }),
     [user, ready, signInWithEmail, signInWithGoogle, resetPassword, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
